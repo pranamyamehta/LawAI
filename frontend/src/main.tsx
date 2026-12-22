@@ -1,3 +1,4 @@
+import { Login } from "./Login";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
@@ -41,6 +42,7 @@ function Home() {
             {status}
           </span>
         </div>
+        <Login />
       </section>
     </main>
   );
