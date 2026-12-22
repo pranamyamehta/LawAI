@@ -51,6 +51,9 @@ class DocumentVersion(MatterRecord):
     document_id: UUID
     version: int
     kind: str
+    filename: str | None = None
+    processing_status: str | None = None
+    byte_size: int | None = None
 
 
 class Finding(MatterRecord):

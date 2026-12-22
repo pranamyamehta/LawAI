@@ -1,9 +1,11 @@
+import { Upload } from "./Upload";
 import { useState, type FormEvent } from "react";
 
 type Matter = { id: string; name: string; role: string };
 
 export function Login() {
   const [session, setSession] = useState<{ token: string; matters: Matter[] }>();
+  const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -39,6 +41,7 @@ export function Login() {
   async function signOut() {
     if (!session) return;
     setSession(undefined);
+    setSelected("");
     try {
       const response = await fetch("/api/logout", {
         method: "POST",
@@ -53,15 +56,19 @@ export function Login() {
   if (session) {
     return (
       <div className="mt-6">
-        <h2 className="font-semibold">Your matters</h2>
-        <ul className="my-3 divide-y divide-stone-200">
-          {session.matters.map(({ id, name, role }) => (
-            <li key={id} className="flex justify-between gap-3 py-2">
-              {name}
-              <span className="text-slate-600 capitalize">{role.replace("_", " ")}</span>
-            </li>
-          ))}
-        </ul>
+        {session.matters.length > 0 && (
+          <>
+            <label htmlFor="matter" className="text-sm font-semibold">Matter</label>
+              <select id="matter" className="mt-1 w-full rounded border border-stone-300 p-2 font-normal"
+                value={selected} onChange={e => setSelected(e.target.value)}>
+                <option value="">Select a matter</option>
+                {session.matters.map(({ id, name, role }) => (
+                  <option key={id} value={id}>{name} · {role.replace("_", " ")}</option>
+                ))}
+              </select>
+            {selected && <Upload key={selected} matter={selected} token={session.token} />}
+          </>
+        )}
         {!session.matters.length && <p>No assigned matters.</p>}
         <button className="mt-3 cursor-pointer underline" onClick={signOut}>Sign out</button>
       </div>
