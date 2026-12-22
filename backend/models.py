@@ -57,6 +57,10 @@ class DocumentVersion(MatterRecord):
 
 
 class Finding(MatterRecord):
+    review_id: UUID | None = None
+    workstream: int | None = None
+    citations: list[dict] | None = None
+    statute_tag: str | None = None
     code: str
     summary: str
     version_id: UUID | None

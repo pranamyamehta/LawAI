@@ -1,6 +1,6 @@
 # LawAI
 
-Phase 3 adds matter-scoped document uploads, version history and local extraction. Use synthetic data only.
+Phase 4 adds a matter-scoped draft review API for the 12 LDD workstreams. Use synthetic data only.
 See [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt) before development.
 
 ## Local setup
@@ -107,11 +107,51 @@ after any network interruption. Duplicate filenames do not implicitly replace da
   raster, 40 MiB expanded Office archive, 150 segments and 500,000 extracted
   characters including references. Each API worker accepts two simultaneous
   uploads with 60 seconds for transfer and 45 seconds for extraction.
-- No external model calls, training, formula evaluation or instruction execution.
-  Originals and reviewer text may contain sensitive values. The model payload
-  helper masks all free text and excludes filenames and references. Keep that
-  boundary in place until a reviewed PII minimization flow exists.
-  The resource-limited local parser is not a hardened malware sandbox.
+- Uploading a document never calls an external model. The resource-limited local
+  parser is not a hardened malware sandbox. Originals and reviewer text can
+  contain sensitive values.
+
+## Draft reviews
+
+Install the updated requirements and run the migrations above, including 005.
+Configure the repository-root .env with LLM_ENDPOINT (full HTTPS chat completions
+URL), LLM_MODEL and LLM_API_KEY. Process environment values take precedence.
+Use an approved service supporting strict JSON Schema and appropriate data retention
+and no-training terms. Never commit keys. The ReviewClient interface in backend/llm.py
+can be implemented by another provider and injected through get_client. Tests inject
+a mock. There is no automatic mock fallback in the running application.
+
+1. Authenticate and upload synthetic records to an assigned matter.
+2. POST `/api/matters/{matter_id}/reviews` with the bearer token and no request
+   body. This runs one synchronous review of the stored versions in that matter.
+   Empty or fully quarantined input skips the provider.
+3. GET `/api/matters/{matter_id}/reviews/{review_id}` to retrieve the saved draft.
+   Each successful run appends its own DD codes to the matter findings collection.
+   The review ID groups them. Earlier findings, approvals and gates are untouched.
+
+The model sees only a restricted vocabulary of normalized legal terms, placeholders,
+temporary document and segment numbers, revision numbers, kinds and evidence tiers.
+Numbers within evidence, names outside the vocabulary and unknown tokens are masked.
+File names, sheet names, database identifiers, raw bytes and unreadable segments
+stay local. This loses detail including dates, amounts and statutory numbers.
+Vocabulary filtering cannot eliminate every contextual identification risk.
+
+The server validates strict JSON and resolves each quote against the masked projection
+of the stored segment. Citations contain document and version IDs, version number,
+page or other original reference, one-based segment number, masked quote and
+zero-based character offsets (exclusive end) into the original segment. Reviewers
+must assess whether the quote supports the classification. An invalid response
+returns 502 and saves nothing. Provider configuration or service failures return
+503. Over 500 segments or 120,000 extracted characters returns 413 without truncation.
+
+All 12 workstreams appear in coverage. MISSING means no usable evidence was cited
+or a documented gap was identified. An absent workstream creates no DD row.
+Trackers and email default to MGMT_CLAIM, executed instruments to EXECUTED_DOC,
+registry records to REGISTRY and other sources to EXCERPT. These are source labels.
+Verification remains with human reviewers. Conflicts require two citations and
+block closure. Statutory questions require a statute or state-law check. The model
+cannot claim VERIFIED or [VERIFIED_SOURCE], generate legal citations, approve
+findings or waive gates. Drafting and structuring notes stay outside the DD tracker.
 
 ## Verify
 
