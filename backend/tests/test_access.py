@@ -283,7 +283,7 @@ async def test_formats(client, dataset):
 
 
 async def test_untrusted_and_access(client, dataset):
-    from uploads import model_payload
+    from masking import model_payload
 
     own = dataset[Role.ASSOCIATE][1]
     other = dataset[Role.DEAL_LEAD][1]
@@ -375,3 +375,82 @@ async def test_invalid_uploads(client, dataset):
     assert (
         await client.post(url, content=stream(), headers={"X-Filename": "big.pdf"})
     ).status_code == 413
+
+
+async def test_review_api(client, dataset):
+    import json
+
+    from llm import get_client
+
+    class MockReview:
+        calls = 0
+        quote = "loan repayment overdue"
+
+        def complete(self, *, sources, system, schema):
+            self.calls += 1
+            assert all("investment pending" not in item["text"] for item in sources)
+            part = next(
+                item["part"]
+                for item in sources
+                if "loan repayment overdue" in item["text"]
+            )
+            return json.dumps(
+                {
+                    "evidence": [],
+                    "findings": [
+                        {
+                            "workstream": 3,
+                            "issue": "payment",
+                            "status": "UNVERIFIED",
+                            "citations": [{"part": part, "quote": self.quote}],
+                            "statute_tag": None,
+                        }
+                    ],
+                    "drafting": [],
+                    "structuring": [],
+                }
+            )
+
+    mock = MockReview()
+    app.dependency_overrides[get_client] = lambda: mock
+    own = f"/api/matters/{dataset[Role.DEAL_LEAD][1]}"
+    other = f"/api/matters/{dataset[Role.ASSOCIATE][1]}"
+
+    async def upload(root, text):
+        data = (
+            f"From: synthetic@example.test\r\nSubject: Synthetic\r\n\r\n{text}".encode()
+        )
+        return (
+            await client.post(
+                root + "/files?kind=draft",
+                headers={"X-Filename": "claim.eml"},
+                content=data,
+            )
+        ).json()
+
+    try:
+        assert (await client.post(own + "/reviews")).status_code == 401
+        await login(client, Role.ASSOCIATE)
+        await upload(other, "foreign investment pending")
+        assert (await client.post(own + "/reviews")).status_code == 404
+        assert mock.calls == 0
+        await login(client, Role.DEAL_LEAD)
+        uploaded = await upload(own, "Loan repayment overdue")
+        response = await client.post(own + "/reviews")
+        assert response.status_code == 201, response.text
+        result = response.json()
+        finding = result["findings"][0]
+        assert finding["code"] == "DD-03" and finding["evidence_tier"] == "MGMT_CLAIM"
+        assert finding["version_id"] == uploaded["id"]
+        assert finding["citations"][0]["reference"] == "Email body"
+        path = "/reviews/" + result["id"]
+        assert (await client.get(own + path)).json() == result
+        mock.quote = "loan fully paid"
+        assert (await client.post(own + "/reviews")).status_code == 502
+        saved = (await client.get(own + "/findings")).json()["items"]
+        assert len(saved) == 3 and any(f["review_id"] == result["id"] for f in saved)
+        await login(client, Role.ASSOCIATE)
+        assert (await client.get(own + path)).status_code == 404
+        assert (await client.get(other + path)).status_code == 404
+    finally:
+        app.dependency_overrides.pop(get_client)

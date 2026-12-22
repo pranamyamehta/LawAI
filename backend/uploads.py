@@ -64,14 +64,6 @@ def extract(data, ext):
     return json.loads(result.stdout)
 
 
-def model_payload(segments):
-    """Fail closed until a PII reviewer exists. Never forward free text or references."""
-    return [
-        {"part": i, "illegible": part["status"] == "ILLEGIBLE", "text": "[REDACTED]"}
-        for i, part in enumerate(segments, 1)
-    ]
-
-
 def store(conn, matter, document_id, kind, name, ext, data):
     if (
         document_id
