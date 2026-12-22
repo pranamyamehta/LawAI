@@ -1,11 +1,14 @@
 # LawAI
 
-Phase 2 covers login, per-matter roles and read-only matter data. Use synthetic data only.
+Phase 3 adds matter-scoped document uploads, version history and local extraction. Use synthetic data only.
 See [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt) before development.
 
 ## Local setup
 
 Use Python 3.12, Node.js 22.12+ with npm, and Docker with Compose v2.
+The extraction worker targets Linux with Tesseract 5 and English language data.
+Tests also use DejaVu Sans. On Debian or Ubuntu install these prerequisites with
+`sudo apt-get install tesseract-ocr tesseract-ocr-eng fonts-dejavu-core`.
 Run these commands from the repository root in Bash.
 
 ```bash
@@ -62,13 +65,53 @@ Sessions expire after eight hours. Use HTTPS outside local development.
 - GET /api/matters/{id} requires active membership. Nested collections include
   documents, document-versions, findings, rfis, finding-rfis, approvals and audit-logs.
   Missing and inaccessible matters both return 404.
-- Each membership has one role, associate, partner or deal_lead. All have read access
+- Each membership has one role, associate, partner or deal_lead. All can read and upload
   only within their assigned matters. There is no global override or waiver endpoint.
   The database owner can set memberships.active to false to revoke access while
   preserving history. Only trusted setup tools should use owner credentials.
 - The API connects as lawai_runtime. PostgreSQL row policies derive active memberships
   from a transaction-local session digest. Never expose database credentials to users.
   Apply pending numbered migrations with migrate.py before starting the API.
+
+## Uploads
+
+Select an assigned matter after signing in. Choose a new document or an existing
+document to revise, select the record type and upload a single file. The request
+processes synchronously. A successful upload saves the original bytes, extraction
+segments, version metadata and audit entry in one transaction. Check version history
+after any network interruption. Duplicate filenames do not implicitly replace data.
+
+- POST `/api/matters/{matter_id}/files?kind=draft` accepts a raw file body with
+  URL-encoded filename in X-Filename. Use the matching MIME type or
+  application/octet-stream. Add document_id for a new version. Supported kinds
+  are draft, conformed, executed, tracker and registry.
+- GET `/api/matters/{matter_id}/files/{version_id}` returns untrusted extraction
+  segments for authorized human review. Append `/download` for the original
+  as an attachment. Treat original files as potentially unsafe.
+- The database isolates files by matter using composite keys and row security.
+  History is append-only for the application role. READY means processing finished.
+  All readable evidence remains UNVERIFIED. Empty, corruptly decoded or low-confidence
+  text is marked ILLEGIBLE and replaced with a request for a clear copy.
+
+### Extraction boundaries
+
+- PDF pages use native text and local OCR on image-bearing or textless pages.
+  PNG and JPEG scans use English Tesseract. Any word below 80 confidence
+  quarantines that OCR segment. Confidence cannot guarantee accuracy or detect
+  every omission. Review against the original before relying on extracted text.
+- DOCX uses logical pages split at explicit page breaks in the document body.
+  XLSX uses worksheet names and cell addresses. Formulas are stored as text.
+  Embedded PNG/JPEG images use package paths as references. Email supports EML
+  body text including HTML converted to plain text. Upload attachments separately.
+- Maximum 10 MiB per upload, 50 PDF pages or worksheets, 16 megapixels per
+  raster, 40 MiB expanded Office archive, 150 segments and 500,000 extracted
+  characters including references. Each API worker accepts two simultaneous
+  uploads with 60 seconds for transfer and 45 seconds for extraction.
+- No external model calls, training, formula evaluation or instruction execution.
+  Originals and reviewer text may contain sensitive values. The model payload
+  helper masks all free text and excludes filenames and references. Keep that
+  boundary in place until a reviewed PII minimization flow exists.
+  The resource-limited local parser is not a hardened malware sandbox.
 
 ## Verify
 
