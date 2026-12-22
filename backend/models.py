@@ -57,6 +57,7 @@ class DocumentVersion(MatterRecord):
 
 
 class Finding(MatterRecord):
+    internal_gate_waived: bool
     review_id: UUID | None = None
     workstream: int | None = None
     citations: list[dict] | None = None
@@ -79,6 +80,10 @@ class FindingRFI(MatterRecord):
 
 
 class AuditLog(MatterRecord):
+    check_run_id: UUID | None = None
+    check_key: str | None = None
+    finding_code: str | None = None
+    reason: str | None = None
     id: UUID
     user_id: UUID
     action: str

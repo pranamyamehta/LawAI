@@ -1,6 +1,6 @@
 # LawAI
 
-Phase 4 adds a matter-scoped draft review API for the 12 LDD workstreams. Use synthetic data only.
+Phase 5 adds deterministic checks and audited internal gate waivers. Use synthetic data only.
 See [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt) before development.
 
 ## Local setup
@@ -66,7 +66,7 @@ Sessions expire after eight hours. Use HTTPS outside local development.
   documents, document-versions, findings, rfis, finding-rfis, approvals and audit-logs.
   Missing and inaccessible matters both return 404.
 - Each membership has one role, associate, partner or deal_lead. All can read and upload
-  only within their assigned matters. There is no global override or waiver endpoint.
+  only within their assigned matters. Waiver authority is specific to each matter.
   The database owner can set memberships.active to false to revoke access while
   preserving history. Only trusted setup tools should use owner credentials.
 - The API connects as lawai_runtime. PostgreSQL row policies derive active memberships
@@ -152,6 +152,60 @@ Verification remains with human reviewers. Conflicts require two citations and
 block closure. Statutory questions require a statute or state-law check. The model
 cannot claim VERIFIED or [VERIFIED_SOURCE], generate legal citations, approve
 findings or waive gates. Drafting and structuring notes stay outside the DD tracker.
+
+## Deterministic checks and internal waivers
+
+Apply migration 006 with the setup command above. An active matter member can
+POST structured facts to `/api/matters/{matter_id}/checks` with the usual bearer
+token. Enter values from the relevant records for one issuance, debt comparison
+and expiry per run. Use the same currency, unit and as-of date for comparable
+amounts. This API neither infers values from uploaded files nor calls a model.
+
+Example synthetic request
+
+```json
+{
+  "lots": [{"shares": 60, "paid_per_share": "0.10"}, {"shares": 20, "paid_per_share": "0.05"}],
+  "issued_shares": 80, "paid_up_capital": "7.00",
+  "holder_shares": 60, "new_shares": 20, "max_dilution_pct": "20",
+  "control_pct": "51", "required_buffer_pp": "9",
+  "debt": "100.01", "outstanding_principals": ["40", "60"],
+  "review_date": "2028-02-28", "closing_date": "2028-03-01", "expiry": "2028-02-29",
+  "tracker": {"loan1.charge": "closed"},
+  "registry": {"loan1.charge": "open"},
+  "agreement": {"loan1.charge": "open"}
+}
+```
+
+- Use integers for share counts and decimal strings or integers for money and
+  percentages. JSON floating point values are rejected. Share counts are bounded
+  to 24 digits and decimal strings to 36 integral and 18 fractional digits.
+- Paid-up capital is the sum of each lot's shares times the amount actually paid
+  per share. Lot counts must reconcile to the pre-issue issued share count.
+- All new shares go to other holders. Relative dilution is 100 × new shares
+  divided by post-issue shares. Control buffer is the holder's post-issue
+  percentage minus the control threshold, in percentage points. Boundary values
+  pass. Ratios are returned as numerator and denominator to avoid rounding.
+- Debt must equal the sum of outstanding principal balances. Exclude interest
+  and fees. Expiry dates are inclusive. Review and closing are checked separately.
+- Use the same record and field key for all three sources. Values are compared as
+  trimmed, case-sensitive strings. Normalize units and formats before submitting.
+  Omit unavailable inputs or use null. Empty collections and missing values never
+  pass. Any two contradictory values cause a conflict even if a third is missing.
+- GET `/api/matters/{matter_id}/checks/{run_id}` returns the facts, original
+  outcomes and any subsequent waivers. PASS describes only the comparison.
+  Contradictions remain CONFLICTED and BLOCKED_PENDING_EVIDENCE for counsel.
+  In the example, debt and charge status conflict and expiry precedes closing.
+
+Only a current partner or deal lead on that matter may POST
+`{"reason":"Synthetic exception pending counsel review"}` to either
+`/api/matters/{matter_id}/checks/{run_id}/{key}/waive` (for example, key
+`debt`) or `/api/matters/{matter_id}/findings/{code}/waive` for a blocked
+DD finding. The reason, actor, time and exact target are recorded once in the
+append-only audit log. The findings list exposes `internal_gate_waived`.
+A waiver applies only to that internal gate. It never changes the original
+evidence, verification status or review snapshot, cures a statutory defect,
+supplies consent or carries over to a later run.
 
 ## Verify
 

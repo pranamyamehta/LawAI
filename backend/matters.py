@@ -48,6 +48,16 @@ class Collection(BaseModel, Generic[T]):
 def register_collection(table, model):
     query = sql.SQL("SELECT * FROM {} WHERE matter_id=%s").format(sql.Identifier(table))
 
+    if model is Finding:
+        query = sql.SQL("""
+            SELECT f.*, EXISTS (
+                SELECT 1 FROM audit_logs a
+                WHERE a.matter_id=f.matter_id AND a.finding_code=f.code
+                  AND a.action='internal_gate_waived'
+            ) AS internal_gate_waived
+            FROM findings f WHERE f.matter_id=%s
+        """)
+
     @router.get(
         "/{matter_id}/" + table.replace("_", "-"),
         response_model=Collection[model],
