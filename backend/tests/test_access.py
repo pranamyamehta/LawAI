@@ -454,3 +454,113 @@ async def test_review_api(client, dataset):
         assert (await client.get(other + path)).status_code == 404
     finally:
         app.dependency_overrides.pop(get_client)
+
+
+@pytest.mark.parametrize("role", [Role.PARTNER, Role.DEAL_LEAD])
+async def test_internal_waiver(client, dataset, role):
+    user, matter, _ = dataset[role]
+    root = f"/api/matters/{matter}"
+    await login(client, role)
+    result = await client.post(
+        root + "/checks",
+        json={
+            "debt": "100.01",
+            "outstanding_principals": ["100"],
+            "expiry": "2030-01-01",
+            "review_date": "2029-12-31",
+        },
+    )
+    assert result.status_code == 201, result.text
+    run = result.json()
+    path = root + "/checks/" + run["id"]
+    url = path + "/debt/waive"
+    body = {"reason": " Reviewed synthetic discrepancy pending clarification "}
+    assert (await client.post(url, json={"reason": "  "})).status_code == 422
+    assert (
+        await client.post(path + "/expiry_at_review/waive", json=body)
+    ).status_code == 409
+    assert (await client.post(path + "/unknown/waive", json=body)).status_code == 404
+    response = await client.post(url, json=body)
+    assert response.status_code == 201, response.text
+    assert response.json()["defect_cured"] is False
+    assert (await client.post(url, json=body)).status_code == 409
+    saved = (await client.get(path)).json()
+    assert saved["checks"] == run["checks"]
+    assert saved["checks"]["debt"]["status"] == "CONFLICTED"
+    assert saved["checks"]["debt"]["gate"] == "BLOCKED_PENDING_EVIDENCE"
+    assert saved["waivers"][0]["user_id"] == str(user)
+    events = (await client.get(root + "/audit-logs")).json()["items"]
+    matches = [e for e in events if e["check_run_id"] == run["id"]]
+    assert len(matches) == 1 and matches[0]["reason"] == body["reason"].strip()
+    assert matches[0]["check_key"] == "debt"
+    assert (
+        await client.post(root + "/findings/DD-01/waive", json=body)
+    ).status_code == 409
+
+
+async def test_waiver_denied(client, dataset):
+    user, matter, _ = dataset[Role.ASSOCIATE]
+    root = f"/api/matters/{matter}"
+    body = {"reason": "Synthetic request"}
+    assert (await client.post(root + "/checks", json={})).status_code == 401
+    token = await login(client, Role.ASSOCIATE)
+    run = (await client.post(root + "/checks", json={})).json()
+    path = "/checks/" + run["id"]
+    assert (
+        await client.post(root + path + "/debt/waive", json=body)
+    ).status_code == 403
+    assert (
+        await client.post(root + "/findings/DD-01/waive", json=body)
+    ).status_code == 403
+    with db.connect() as conn:
+        conn.execute(
+            "SELECT set_config('app.digest', %s, true)", (digest(token).hex(),)
+        )
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(
+                """INSERT INTO audit_logs (matter_id,user_id,action,check_run_id,check_key,reason)
+                            VALUES (%s,%s,'internal_gate_waived',%s,'debt','denied')""",
+                (matter, user, run["id"]),
+            )
+    assert (await client.get(root + path)).json()["waivers"] == []
+    await login(client, Role.PARTNER)
+    for prefix in (root, f"/api/matters/{dataset[Role.PARTNER][1]}"):
+        assert (await client.get(prefix + path)).status_code == 404
+        assert (
+            await client.post(prefix + path + "/debt/waive", json=body)
+        ).status_code == 404
+
+
+async def test_finding_waiver_follows_live_role(client, dataset):
+    user, matter, _ = dataset[Role.PARTNER]
+    root = f"/api/matters/{matter}/findings"
+    path = root + "/DD-99/waive"
+    reason = {"reason": "Synthetic internal exception for partner review"}
+    await login(client, Role.PARTNER)
+    with db.connect(runtime=False) as conn:
+        conn.execute(
+            """INSERT INTO findings (matter_id,code,summary,evidence_tier,verification_status)
+                        VALUES (%s,'DD-99','Synthetic discrepancy','EXCERPT','CONFLICTED')""",
+            (matter,),
+        )
+    try:
+        with db.connect(runtime=False) as conn:
+            conn.execute(
+                "UPDATE memberships SET role='associate' WHERE matter_id=%s AND user_id=%s",
+                (matter, user),
+            )
+        assert (await client.post(path, json=reason)).status_code == 403
+    finally:
+        with db.connect(runtime=False) as conn:
+            conn.execute(
+                "UPDATE memberships SET role='partner' WHERE matter_id=%s AND user_id=%s",
+                (matter, user),
+            )
+    assert (await client.post(path, json=reason)).status_code == 201
+    items = (await client.get(root)).json()["items"]
+    finding = next(f for f in items if f["code"] == "DD-99")
+    assert (
+        finding["internal_gate_waived"]
+        and finding["verification_status"] == "CONFLICTED"
+    )
+    assert (await client.post(path, json=reason)).status_code == 409
