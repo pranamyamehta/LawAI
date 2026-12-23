@@ -51,8 +51,10 @@
     },
     {
       "label": "LawAI: Run all",
-      "dependsOn": ["LawAI: API", "LawAI: Web"],
-      "dependsOrder": "parallel",
+      "type": "process",
+      "command": "${workspaceFolder}/start",
+      "group": { "kind": "build", "isDefault": true },
+      "presentation": { "panel": "dedicated", "focus": true },
       "problemMatcher": []
     },
     {
