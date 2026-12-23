@@ -10,7 +10,6 @@ from psycopg import sql
 import db
 from auth import digest, password_hash
 from main import app
-from migrate import migrate
 from models import Role
 
 TABLES = [
@@ -32,77 +31,57 @@ def anyio_backend():
 
 
 @pytest.fixture(scope="module")
-def dataset():
-    schema = sql.Identifier("test_" + uuid4().hex)
-    original = db.connect
-    with original(runtime=False) as owner:
-        owner.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
-
-    def isolated(**kwargs):
-        conn = original(**kwargs)
-        conn.execute(sql.SQL("SET search_path TO {}").format(schema))
-        return conn
-
-    try:
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(db, "connect", isolated)
-            migrate()
-            migrate()
-            hashed = password_hash(PASSWORD)
-            data = {}
-            with db.connect(runtime=False) as conn:
-                for role in Role:
-                    user, matter, doc = uuid4(), uuid4(), uuid4()
-                    data[role] = (user, matter, doc)
-                    conn.execute(
-                        "INSERT INTO users VALUES (%s,%s,%s)",
-                        (user, role.value, hashed),
-                    )
-                    conn.execute(
-                        "INSERT INTO matters VALUES (%s,%s)", (matter, role.value)
-                    )
-                    conn.execute(
-                        "INSERT INTO memberships VALUES (%s,%s,%s)",
-                        (matter, user, role.value),
-                    )
-                    conn.execute(
-                        "INSERT INTO documents VALUES (%s,%s,'synthetic')",
-                        (matter, doc),
-                    )
-                    conn.execute(
-                        """INSERT INTO document_versions (matter_id,document_id,version,kind)
-                                    VALUES (%s,%s,1,'draft')""",
-                        (matter, doc),
-                    )
-                    for i in ("01", "02"):
-                        conn.execute(
-                            """INSERT INTO findings (matter_id,code,summary,evidence_tier)
-                                        VALUES (%s,%s,'sample','EXCERPT')""",
-                            (matter, "DD-" + i),
-                        )
-                        conn.execute(
-                            "INSERT INTO rfis VALUES (%s,%s,'sample')",
-                            (matter, "RFI-" + i),
-                        )
-                    conn.execute(
-                        """INSERT INTO finding_rfis
-                                    SELECT %s,f.code,r.code FROM findings f CROSS JOIN rfis r
-                                    WHERE f.matter_id=%s AND r.matter_id=%s""",
-                        (matter, matter, matter),
-                    )
-                    conn.execute(
-                        """INSERT INTO approvals (matter_id,finding_code,user_id,approved)
-                                    VALUES (%s,'DD-01',%s,false)""",
-                        (matter, user),
-                    )
-                    conn.execute(
-                        "INSERT INTO audit_logs (matter_id,user_id,action) VALUES (%s,%s,'test')",
-                        (matter, user),
-                    )
-            yield data
-    finally:
-        with original(runtime=False) as owner:
-            owner.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
+def dataset(isolated_db):
+    hashed = password_hash(PASSWORD)
+    data = {}
+    with db.connect(runtime=False) as conn:
+        for role in Role:
+            user, matter, doc = uuid4(), uuid4(), uuid4()
+            data[role] = (user, matter, doc)
+            conn.execute(
+                "INSERT INTO users VALUES (%s,%s,%s)",
+                (user, role.value, hashed),
+            )
+            conn.execute("INSERT INTO matters VALUES (%s,%s)", (matter, role.value))
+            conn.execute(
+                "INSERT INTO memberships VALUES (%s,%s,%s)",
+                (matter, user, role.value),
+            )
+            conn.execute(
+                "INSERT INTO documents VALUES (%s,%s,'synthetic')",
+                (matter, doc),
+            )
+            conn.execute(
+                """INSERT INTO document_versions (matter_id,document_id,version,kind)
+                            VALUES (%s,%s,1,'draft')""",
+                (matter, doc),
+            )
+            for i in ("01", "02"):
+                conn.execute(
+                    """INSERT INTO findings (matter_id,code,summary,evidence_tier)
+                                VALUES (%s,%s,'sample','EXCERPT')""",
+                    (matter, "DD-" + i),
+                )
+                conn.execute(
+                    "INSERT INTO rfis VALUES (%s,%s,'sample')",
+                    (matter, "RFI-" + i),
+                )
+            conn.execute(
+                """INSERT INTO finding_rfis
+                            SELECT %s,f.code,r.code FROM findings f CROSS JOIN rfis r
+                            WHERE f.matter_id=%s AND r.matter_id=%s""",
+                (matter, matter, matter),
+            )
+            conn.execute(
+                """INSERT INTO approvals (matter_id,finding_code,user_id,approved)
+                            VALUES (%s,'DD-01',%s,false)""",
+                (matter, user),
+            )
+            conn.execute(
+                "INSERT INTO audit_logs (matter_id,user_id,action) VALUES (%s,%s,'test')",
+                (matter, user),
+            )
+    return data
 
 
 @pytest.fixture

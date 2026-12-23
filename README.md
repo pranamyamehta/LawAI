@@ -246,6 +246,27 @@ and writes production assets to frontend/dist.
 Stop both development servers with Ctrl+C. Run `docker compose down` from the
 root to stop PostgreSQL and keep the named data volume.
 
+### Synthetic adversarial tests
+
+The backend suite includes six API-to-DOCX scenarios. To run just those cases
+with Compose and the test shell configured as above, use
+
+```bash
+(cd backend && .venv/bin/python -m pytest -q tests/test_adversarial.py)
+```
+
+Each case starts with a fresh synthetic partner and matter. The tests exercise
+login, PostgreSQL row-level security, the relevant review or reconciliation
+routes, persisted results, Word exports and audit events. They cover injected
+instructions, a tracker and registry contradiction, a blurred clause processed
+by Tesseract, a decimal mismatch, an unsupported statute tag and access from
+another matter.
+
+The tests intercept the outbound model request after masking and return
+scripted responses. They check rejection of unsafe fields and false verification
+claims. Live model behavior and external legal sources remain untested.
+Reconciliation uses supplied facts, as it does in the API.
+
 ### Browser integration tests
 
 With the database running and the root .env loaded as above, use the following
