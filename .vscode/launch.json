@@ -7,7 +7,6 @@
       "request": "launch",
       "python": "${workspaceFolder}/backend/.venv/bin/python",
       "cwd": "${workspaceFolder}",
-      "windows": { "python": "${workspaceFolder}/backend/.venv/Scripts/python.exe" },
       "module": "uvicorn",
       "args": ["main:app", "--app-dir", "backend", "--host", "127.0.0.1", "--port", "8000"],
       "envFile": "${workspaceFolder}/.env",

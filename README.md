@@ -4,89 +4,9 @@ LawAI is a draft legal due diligence workspace. Use synthetic data only.
 Read [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt)
 before development.
 
-## Windows · start from VS Code PowerShell
+## Everyday startup
 
-Use **File → Open Folder** to open the LawAI folder containing `start.cmd`.
-Everything runs locally on 64-bit Windows, including PostgreSQL. No Docker,
-WSL, Bash, administrator terminal or PowerShell execution-policy change is needed
-to run the app. The extensionless `start` file is for Bash. If Windows asks
-which app to use, cancel that dialog and include **.cmd**.
-
-### First run
-
-Check the prerequisites in **Terminal → New Terminal** with PowerShell selected.
-
-```powershell
-python --version
-node --version
-npm.cmd --version
-```
-
-Use 64-bit Python 3.12 and Node.js 22.12 or newer with npm. The `py`
-launcher is optional. If `python` or `py` is missing, try `.\start.cmd`
-first. It checks common Python 3.12 installation folders, the launcher
-and `python.exe` on PATH. If a prerequisite is missing, install the relevant
-package below, then fully quit and reopen VS Code to refresh PATH.
-
-```powershell
-winget install -e --id Python.Python.3.12
-winget install -e --id OpenJS.NodeJS.LTS
-```
-
-For scanned PDFs and images, install Tesseract 5 with English data.
-The launcher checks PATH and the usual
-`C:\Program Files\Tesseract-OCR\tesseract.exe` location.
-
-```powershell
-winget install -e --id UB-Mannheim.TesseractOCR
-```
-
-### Start every time
-
-```powershell
-.\start.cmd
-```
-
-You can also press **Ctrl+Shift+B** in VS Code. On the first run allow time
-for downloads. The launcher creates the Windows virtual environment, installs
-the dependencies and PostgreSQL 16 binaries, creates an ignored `.env` with
-random database passwords if absent, applies migrations and starts both servers.
-It preserves an existing `.env`. If the new database has no users, choose a
-**12–256 character** password at the hidden prompt. Sign in as **reviewer**
-to open **Synthetic Alpha** as an associate. Use the same login next time.
-
-- Open [LawAI](http://127.0.0.1:5173/) if the browser stays closed.
-  [API health](http://127.0.0.1:8000/health) and
-  [API docs](http://127.0.0.1:8000/docs) run on port 8000.
-- Press **Ctrl+C** to stop the web servers. If prompted to terminate the
-  batch job, enter **Y**. Run `.\start.cmd stop` to stop PostgreSQL.
-- Run `.\start.cmd install` to refresh dependencies after a lockfile or
-  requirements change. Use `.\start.cmd --no-open` to skip browser launch.
-- For breakpoints install Microsoft's Python and Python Debugger extensions
-  and Chrome. After first setup, stop the web servers and use **Run and Debug
-  → LawAI: Debug all → F5**. This launches the Windows Python interpreter and Vite.
-- The local database lives in `.lawai\pgdata` under this checkout. Keep it
-  and the matching `.env` private and outside cloud-synced folders. This database
-  is separate from any Docker volume or installed PostgreSQL service. Data is
-  not imported automatically. New configurations use loopback port 55432.
-  If your existing `.env` uses an occupied port, run `.\start.cmd stop`,
-  change `POSTGRES_PORT` to an unused port and start again.
-
-For optional [Gemini reviews](#gemini-free-tier), edit the generated `.env`
-in VS Code and restart. Keep `LLM_ENDPOINT` empty and enter your free-tier
-project key only in the local file. Login and uploads work without a key.
-
-```dotenv
-LLM_PROVIDER=gemini
-LLM_MODEL=gemini-helium
-LLM_API_KEY=
-```
-
-**Windows setup ends here.** Continue to the [review workspace](#review-workspace).
-
-## Linux · everyday startup
-
-After the [one-time setup](#linux-setup-in-vs-code), start Docker and press
+After the [one-time setup](#run-in-vs-code), start Docker and press
 **Ctrl+Shift+B** in VS Code, or run this from the repository root in Bash.
 
 ```bash
@@ -102,13 +22,15 @@ Press **Ctrl+C** once in the launcher terminal to stop both web servers.
 PostgreSQL stays running. To stop it too, run `docker compose stop db`.
 Your database, login and `.env` are preserved.
 
-## Linux setup in VS Code
+## Run in VS Code
 
 ### 1. Open the repository and check prerequisites
 
 Use **File → Open Folder** to open the LawAI root containing `docker-compose.yml`,
 `backend/`, `frontend/` and `.vscode/`. Run commands in a Bash terminal at that root.
-These Linux instructions use Bash 4.3+ and curl.
+The tasks target Linux with Bash 4.3+ and curl. On Windows use a Linux workspace in VS Code's WSL
+extension with Docker Desktop integration enabled for that distribution.
+The upload worker uses Unix resource limits and the tasks use Linux virtualenv paths.
 
 Install these tools first.
 
@@ -442,7 +364,7 @@ A waiver applies only to that internal gate. It never changes the original
 evidence, verification status or review snapshot, cures a statutory defect,
 supplies consent or carries over to a later run.
 
-## Verify on Linux
+## Verify
 
 From the root with Compose running, let the dotenv CLI load the test database credentials.
 

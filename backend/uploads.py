@@ -2,8 +2,6 @@
 
 import asyncio
 import json
-import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -38,24 +36,6 @@ TYPES = {
 }
 
 
-def worker_environment(tmp):
-    env = {"OMP_THREAD_LIMIT": "1", "TMPDIR": tmp}
-    if sys.platform != "win32":
-        return {**env, "PATH": "/usr/bin:/bin"}
-    root = os.environ["SystemRoot"]
-    exe = shutil.which("tesseract.exe") or str(
-        Path(os.environ["ProgramFiles"]) / "Tesseract-OCR" / "tesseract.exe"
-    )
-    return {
-        **env,
-        "SystemRoot": root,
-        "TEMP": tmp,
-        "TMP": tmp,
-        "PATH": str(Path(root) / "System32"),
-        "LAWAI_OCR_EXE": exe,
-    }
-
-
 def extract(data, ext):
     # Never inherit credentials, use a shell or pass user-controlled paths.
     with TemporaryDirectory() as tmp:
@@ -72,7 +52,7 @@ def extract(data, ext):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 cwd=tmp,
-                env=worker_environment(tmp),
+                env={"PATH": "/usr/bin:/bin", "OMP_THREAD_LIMIT": "1", "TMPDIR": tmp},
                 timeout=45,
             )
         except subprocess.TimeoutExpired:

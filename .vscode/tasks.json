@@ -6,7 +6,6 @@
       "type": "process",
       "command": "bash",
       "args": ["-ec", "python3.12 -m venv backend/.venv && backend/.venv/bin/python -m pip install -r backend/requirements.txt && npm ci --prefix frontend"],
-      "windows": { "command": "cmd.exe", "args": ["/d", "/c", "start.cmd", "install"] },
       "problemMatcher": []
     },
     {
@@ -14,7 +13,6 @@
       "type": "process",
       "command": "docker",
       "args": ["compose", "up", "-d", "--wait", "db"],
-      "windows": { "command": "cmd.exe", "args": ["/d", "/c", "start.cmd", "db"] },
       "problemMatcher": []
     },
     {
@@ -23,7 +21,6 @@
       "type": "process",
       "command": "${workspaceFolder}/backend/.venv/bin/python",
       "args": ["-m", "dotenv", "-f", ".env", "run", "--", "backend/.venv/bin/python", "backend/migrate.py"],
-      "windows": { "command": "cmd.exe", "args": ["/d", "/c", "start.cmd", "prepare"] },
       "problemMatcher": []
     },
     {
@@ -33,7 +30,6 @@
       "command": "${workspaceFolder}/backend/.venv/bin/python",
       "args": ["-m", "dotenv", "-f", ".env", "run", "--", "backend/.venv/bin/python", "backend/provision.py", "reviewer", "Synthetic Alpha", "associate"],
       "presentation": { "focus": true, "reveal": "always" },
-      "windows": { "command": "cmd.exe", "args": ["/d", "/c", "start.cmd", "prepare"] },
       "problemMatcher": []
     },
     {
@@ -43,7 +39,6 @@
       "command": "${workspaceFolder}/backend/.venv/bin/python",
       "args": ["-m", "dotenv", "-f", ".env", "run", "--", "env", "-u", "POSTGRES_USER", "-u", "POSTGRES_PASSWORD", "backend/.venv/bin/python", "-m", "uvicorn", "main:app", "--app-dir", "backend", "--host", "127.0.0.1", "--port", "8000"],
       "presentation": { "panel": "dedicated" },
-      "windows": { "command": "cmd.exe", "args": ["/d", "/c", "start.cmd", "api"] },
       "problemMatcher": []
     },
     {
@@ -52,7 +47,6 @@
       "command": "npm",
       "args": ["run", "dev", "--prefix", "frontend", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
       "presentation": { "panel": "dedicated" },
-      "windows": { "command": "cmd.exe", "args": ["/d", "/c", "npm.cmd", "run", "dev", "--prefix", "frontend", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort"] },
       "problemMatcher": []
     },
     {
@@ -61,7 +55,6 @@
       "command": "${workspaceFolder}/start",
       "group": { "kind": "build", "isDefault": true },
       "presentation": { "panel": "dedicated", "focus": true },
-      "windows": { "command": "cmd.exe", "args": ["/d", "/c", "start.cmd", "run"] },
       "problemMatcher": []
     },
     {
@@ -69,7 +62,6 @@
       "type": "process",
       "command": "docker",
       "args": ["compose", "stop", "db"],
-      "windows": { "command": "cmd.exe", "args": ["/d", "/c", "start.cmd", "stop"] },
       "problemMatcher": []
     }
   ]

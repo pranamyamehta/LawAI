@@ -2,7 +2,7 @@
 
 import csv
 import json
-import os
+import resource
 import subprocess
 import sys
 from email import policy
@@ -37,16 +37,7 @@ def ocr(image, ref):
     stream = BytesIO()
     ImageOps.exif_transpose(image).convert("RGB").save(stream, "PNG")
     result = subprocess.run(
-        [
-            os.environ.get("LAWAI_OCR_EXE", "tesseract"),
-            "stdin",
-            "stdout",
-            "-l",
-            "eng",
-            "--psm",
-            "6",
-            "tsv",
-        ],
+        ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6", "tsv"],
         input=stream.getvalue(),
         capture_output=True,
         check=True,
@@ -217,40 +208,10 @@ def parse(data, ext):
         yield image_part(data, "Page 1", "PNG" if ext == "png" else "JPEG")
 
 
-def worker_limits():
-    if sys.platform == "win32":
-        import win32api
-        import win32job
-
-        job = win32job.CreateJobObject(None, None)
-        info = win32job.QueryInformationJobObject(
-            job, win32job.JobObjectExtendedLimitInformation
-        )
-        basic = info["BasicLimitInformation"]
-        basic["LimitFlags"] = (
-            win32job.JOB_OBJECT_LIMIT_PROCESS_MEMORY
-            | win32job.JOB_OBJECT_LIMIT_PROCESS_TIME
-            | win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        )
-        basic["PerProcessUserTimeLimit"] = 25 * 10_000_000  # 100 ns units
-        info["ProcessMemoryLimit"] = 768 * 1024**2
-        win32job.SetInformationJobObject(
-            job, win32job.JobObjectExtendedLimitInformation, info
-        )
-        win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
-        # Keep the handle until process exit, including stdout flush.
-        job.Detach()
-        return
-
-    import resource
-
+if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_AS, (768 * 1024**2,) * 2)
     resource.setrlimit(resource.RLIMIT_CPU, (25, 25))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-
-
-if __name__ == "__main__":
-    worker_limits()
     try:
         parts = list(parse(sys.stdin.buffer.read(), sys.argv[1]))
         if (

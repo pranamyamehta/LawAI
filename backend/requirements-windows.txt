@@ -1,3 +1,0 @@
--r requirements.txt
-postgresql-binaries==16.15.0
-pywin32>=308,<400 ; sys_platform == "win32"
