@@ -1,58 +1,155 @@
 # LawAI
 
-Phase 6 connects the LawAI review workspace to the matter API. Use synthetic data only.
-See [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt) before development.
+LawAI is a draft legal due diligence workspace. Use synthetic data only.
+Read [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt)
+before development.
 
-## Local setup
+## Run in VS Code
 
-Use Python 3.12, Node.js 22.12+ with npm, and Docker with Compose v2.
-The extraction worker targets Linux with Tesseract 5 and English language data.
-Tests also use DejaVu Sans. On Debian or Ubuntu install these prerequisites with
-`sudo apt-get install tesseract-ocr tesseract-ocr-eng fonts-dejavu-core`.
-Run these commands from the repository root in Bash.
+### 1. Open the repository and check prerequisites
+
+Use **File → Open Folder** to open the LawAI root containing `docker-compose.yml`,
+`backend/`, `frontend/` and `.vscode/`. Run commands in a Bash terminal at that root.
+The tasks target Linux. On Windows use a Linux workspace in VS Code's WSL
+extension with Docker Desktop integration enabled for that distribution.
+The upload worker uses Unix resource limits and the tasks use Linux virtualenv paths.
+
+Install these tools first.
+
+- Python 3.12 with `venv` and pip. On Ubuntu 24.04 the packages are
+  `python3.12` and `python3.12-venv`.
+- Node.js 22.12+ and npm. The clean setup was exercised with Node 24.
+- A running Docker engine with Compose v2 supporting `up --wait`.
+  Compose supplies PostgreSQL 16. No host database installation is needed.
+- Tesseract 5 with English data and DejaVu Sans for OCR and tests.
+  On Debian or Ubuntu run
+  `sudo apt-get install tesseract-ocr tesseract-ocr-eng fonts-dejavu-core`.
+- For debugging install Microsoft's **Python** (`ms-python.python`) and
+  **Python Debugger** (`ms-python.debugpy`) extensions. Enable the built-in
+  JavaScript Debugger and install Google Chrome for browser breakpoints.
+
+```bash
+python3.12 --version
+node --version
+npm --version
+docker info
+docker compose version
+tesseract --list-langs   # look for eng
+```
+
+### 2. Configure the root .env
 
 ```bash
 cp -n .env.example .env
-docker compose up -d --wait db
-python -m venv backend/.venv
+```
+
+Open `.env` in VS Code. The copy command preserves an existing file.
+Keep `POSTGRES_DB=lawai` and `POSTGRES_USER=lawai`. Before first startup,
+set distinct local values for `POSTGRES_PASSWORD` (owner) and
+`LAWAI_APP_PASSWORD` (restricted API role). The example passwords are
+synthetic local defaults. Keep `POSTGRES_PORT=5432` or use a free port
+such as `55437` if 5432 is occupied. Use a dedicated Compose project.
+The volume initializes the owner once and migrations create `lawai_runtime`
+once. Changing these passwords in the file later does not rotate database
+credentials. Avoid conflicting exported variables in your shell.
+
+Login, uploads and local tests work with the LLM settings empty. For
+[Gemini reviews](#gemini-free-tier), create a key in
+[Google AI Studio](https://aistudio.google.com/apikey) using an unpaid
+project. Edit these lines in `.env` and paste the key after `LLM_API_KEY=`.
+
+```dotenv
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-helium
+LLM_API_KEY=
+LLM_ENDPOINT=
+```
+
+Never put the key in `.env.example`, VS Code configuration, frontend variables
+or terminal commands. Restart the backend after editing the file.
+
+### 3. Install, migrate and create a demo login
+
+Use **Terminal → Run Task** and run these tasks in order. Wait for each to finish.
+
+1. **LawAI: Install dependencies** creates `backend/.venv`, installs the
+   Python requirements and runs npm's clean install from the frontend lockfile.
+2. **LawAI: Create demo login (once)** starts the database, waits for its
+   health check, applies all pending numbered SQL migrations, then runs
+   `backend/provision.py`. Enter a local password of 12–256 characters at
+   the hidden prompt. Success prints the new matter UUID.
+
+There is no pre-seeded login. Sign in as **reviewer** with the password you
+just entered. The new account is an **associate** assigned to **Synthetic Alpha**.
+Its data room starts empty. Keep this password separate from database credentials.
+Skip provisioning on subsequent runs. An existing username causes a duplicate
+error. To create a separate partner and new matter use the terminal command
+below with a different username, matter name and `partner` in place of `associate`.
+
+### 4. Start or debug
+
+Choose one startup method at a time. Both start PostgreSQL, wait for readiness
+and apply pending migrations. Wait for Uvicorn's startup message and Vite's
+Local URL before signing in.
+
+- **Run** — choose **Terminal → Run Task → LawAI: Run all**. Open
+  [the workspace](http://127.0.0.1:5173/). API and web tasks use separate terminals.
+- **Debug** — open **Run and Debug**, select **LawAI: Debug all** and press
+  **F5**. This launches Uvicorn in the backend virtualenv and Vite under
+  Node. Vite's Local message starts Chrome debugging. Try a breakpoint
+  inside `login` in `backend/auth.py` and inside `request` in
+  `frontend/src/api.tsx`, then sign in. Python auto-reload is off so the
+  debugger stays attached. Restart after Python edits.
+- For one component, run **LawAI: Migrate** first, then select **LawAI: FastAPI**
+  or **LawAI: Vite and Chrome** in Run and Debug. Run the other component as
+  a terminal task if needed.
+
+| Service | Local address |
+| --- | --- |
+| Login and workspace | [http://127.0.0.1:5173/](http://127.0.0.1:5173/) |
+| API health | [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health) |
+| Vite health proxy | [http://127.0.0.1:5173/health](http://127.0.0.1:5173/health) |
+| FastAPI interactive docs | [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) |
+| PostgreSQL | `127.0.0.1:5432` or your configured `POSTGRES_PORT` |
+
+Vite forwards `/api` and `/health` to port 8000. Both health URLs should return
+`{"status":"ok"}`. This tests API availability. Successful login also exercises
+PostgreSQL. If the page opens before FastAPI starts, refresh it or allow 30
+seconds for the health check. Free ports 8000 and 5173 before starting.
+
+Stop debugging with **Shift+F5** or terminate both running server tasks
+with **Tasks: Terminate Task**. Run **LawAI: Stop PostgreSQL** to stop the
+database while preserving the named volume.
+
+### Equivalent terminal commands
+
+After step 2, run this once from the repository root. The dotenv CLI loads
+the local settings for each Python command without exporting secrets to Vite.
+
+```bash
+python3.12 -m venv backend/.venv
 backend/.venv/bin/python -m pip install -r backend/requirements.txt
 npm ci --prefix frontend
+docker compose up -d --wait db
+backend/.venv/bin/python -m dotenv -f .env run -- backend/.venv/bin/python backend/migrate.py
+backend/.venv/bin/python -m dotenv -f .env run -- backend/.venv/bin/python backend/db.py
+# The connectivity check prints 1. Provision only once per new user.
+backend/.venv/bin/python -m dotenv -f .env run -- backend/.venv/bin/python backend/provision.py reviewer "Synthetic Alpha" associate
 ```
 
-If upgrading from Phase 1, add LAWAI_APP_PASSWORD to .env before migrating.
-Choose a separate random value for this database login. The examples are local only.
-The first migration creates the cluster-wide lawai_runtime role. Re-running migrations
-does not change its password. Use a dedicated local Compose cluster. PostgreSQL 16 listens on
-loopback. If port 5432 is busy, change POSTGRES_PORT in .env before starting.
-The database user and password initialize the volume on first start.
-
-## Run
-
-In one terminal, load the local settings, verify PostgreSQL returns 1, and start FastAPI.
+On later starts repeat the Compose and migration commands. In terminal 1 run
 
 ```bash
-set -a
-source .env
-set +a
-backend/.venv/bin/python backend/db.py
-backend/.venv/bin/python backend/migrate.py
-# Once per new synthetic account and new matter, enter a 12+ character password.
-backend/.venv/bin/python backend/provision.py reviewer "Synthetic Alpha" associate
-unset POSTGRES_USER POSTGRES_PASSWORD
-cd backend
-.venv/bin/python -m uvicorn main:app --reload --port 8000
+backend/.venv/bin/python -m dotenv -f .env run -- env -u POSTGRES_USER -u POSTGRES_PASSWORD backend/.venv/bin/python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-In another terminal at the repository root, start Vite.
+In terminal 2 at the repository root run
 
 ```bash
-npm run dev --prefix frontend
+npm run dev --prefix frontend -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-Open the local URL printed by Vite (normally http://localhost:5173).
-The page checks the backend on load and every 30 seconds on the login screen. Vite proxies
-`GET /health` to http://127.0.0.1:8000/health. A healthy API returns
-`{"status":"ok"}`. This measures API availability independently of PostgreSQL.
+Use Ctrl+C in both terminals, then `docker compose stop db`.
 
 ## Review workspace
 
@@ -135,8 +232,8 @@ after any network interruption. Duplicate filenames do not implicitly replace da
 ## Draft reviews
 
 Install the updated requirements and run the migrations above, including 005.
-Configure the backend in the repository-root `.env`. Process environment values
-take precedence. Keep keys out of Git, frontend variables, URLs and logs.
+Configure the backend in the repository-root `.env`. The provider reads process
+variables first. The dotenv CLI in the run commands populates them from `.env`. Keep keys out of Git, frontend variables, URLs and logs.
 Tests use mock clients or intercept outbound HTTP. The application never falls
 back to a mock or a second provider.
 
@@ -151,13 +248,7 @@ improve its products. Masking does not authorize sending client material.
    Google's [Generate Content quickstart](https://github.com/google-gemini/cookbook/blob/3ea735d06232f83e2da82f73d3ace15be60074dd/quickstarts/Get_started_Generate_Content.ipynb)
    lists `gemini-helium` on both free and paid tiers. The project determines
    billing. The app cannot enforce a free quota on a paid key.
-2. Put these settings in the ignored `.env` and fill in the key locally.
-
-```dotenv
-LLM_PROVIDER=gemini
-LLM_MODEL=gemini-helium
-LLM_API_KEY=
-```
+2. Use the [root environment settings](#2-configure-the-root-env) above and fill in the key locally.
 
 Gemini uses Google's fixed HTTPS endpoint and the `x-goog-api-key` header.
 It ignores `LLM_ENDPOINT`. To use the existing chat completions adapter, set
@@ -258,21 +349,15 @@ supplies consent or carries over to a later run.
 
 ## Verify
 
-From the root with Compose running, load owner credentials in the test shell.
+From the root with Compose running, let the dotenv CLI load the test database credentials.
 
 ```bash
-set -a
-source .env
-set +a
-(cd backend && .venv/bin/python -m pytest -q)
+backend/.venv/bin/python -m dotenv -f .env run -- bash -c 'cd backend && .venv/bin/python -m pytest -q'
 npm run build --prefix frontend
 ```
 
 Integration tests migrate a temporary PostgreSQL schema and remove it afterward. The build type-checks TypeScript
 and writes production assets to frontend/dist.
-
-Stop both development servers with Ctrl+C. Run `docker compose down` from the
-root to stop PostgreSQL and keep the named data volume.
 
 ### Synthetic adversarial tests
 
@@ -280,7 +365,7 @@ The backend suite includes six API-to-DOCX scenarios and a Gemini quota test. To
 with Compose and the test shell configured as above, use
 
 ```bash
-(cd backend && .venv/bin/python -m pytest -q tests/test_adversarial.py)
+backend/.venv/bin/python -m dotenv -f .env run -- bash -c 'cd backend && .venv/bin/python -m pytest -q tests/test_adversarial.py'
 ```
 
 Each case starts with a fresh synthetic partner and matter. The tests exercise
@@ -297,7 +382,7 @@ Reconciliation uses supplied facts, as it does in the API.
 
 ### Browser integration tests
 
-With the database running and the root .env loaded as above, use the following
+With the database running and the root `.env` in place, use the following
 commands from the repository root. The tests serve the built frontend and real
 FastAPI routes on an ephemeral loopback port and remove their temporary PostgreSQL
 schema afterward. If system Chromium is unavailable, install it first with
@@ -306,7 +391,7 @@ schema afterward. If system Chromium is unavailable, install it first with
 ```bash
 backend/.venv/bin/python -m pip install -r backend/requirements-ui.txt
 npm run build --prefix frontend
-PYTHONPATH=backend backend/.venv/bin/python -m pytest -q frontend/tests
+PYTHONPATH=backend backend/.venv/bin/python -m dotenv -f .env run -- backend/.venv/bin/python -m pytest -q frontend/tests
 ```
 
 ## Matter reports

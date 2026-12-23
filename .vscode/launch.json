@@ -1,0 +1,44 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "LawAI: FastAPI",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/backend/.venv/bin/python",
+      "cwd": "${workspaceFolder}",
+      "module": "uvicorn",
+      "args": ["main:app", "--app-dir", "backend", "--host", "127.0.0.1", "--port", "8000"],
+      "envFile": "${workspaceFolder}/.env",
+      "env": { "POSTGRES_USER": "", "POSTGRES_PASSWORD": "" },
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "subProcess": false
+    },
+    {
+      "name": "LawAI: Vite and Chrome",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/frontend",
+      "program": "${workspaceFolder}/frontend/node_modules/vite/bin/vite.js",
+      "args": ["--host", "127.0.0.1", "--port", "5173", "--strictPort"],
+      "env": { "NO_COLOR": "1" },
+      "console": "internalConsole",
+      "serverReadyAction": {
+        "pattern": "Local:.*(http://127\\.0\\.0\\.1:5173/)",
+        "uriFormat": "%s",
+        "action": "debugWithChrome",
+        "webRoot": "${workspaceFolder}/frontend",
+        "killOnServerStop": true
+      }
+    }
+  ],
+  "compounds": [
+    {
+      "name": "LawAI: Debug all",
+      "preLaunchTask": "LawAI: Migrate",
+      "configurations": ["LawAI: FastAPI", "LawAI: Vite and Chrome"],
+      "stopAll": true
+    }
+  ]
+}
