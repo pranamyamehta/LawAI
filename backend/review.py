@@ -12,7 +12,9 @@ from llm import ReviewClient
 from masking import REDACTED, locate, model_payload
 from models import Evidence_Tier, Verification_Status
 
-SPEC = (Path(__file__).resolve().parents[1] / "docs/ldd_system_prompt.txt").read_text()
+SPEC = (Path(__file__).resolve().parents[1] / "docs/ldd_system_prompt.txt").read_text(
+    encoding="utf-8"
+)
 SCOPE = SPEC.split("2. SCOPE BOUNDARY", 1)[1].split("3. EVIDENCE,", 1)[0]
 STREAMS = {
     int(n): name for n, name in re.findall(r"^(\d+)\. ([^:\n]+):", SCOPE, re.MULTILINE)

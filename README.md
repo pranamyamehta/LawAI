@@ -4,7 +4,40 @@ LawAI is a draft legal due diligence workspace. Use synthetic data only.
 Read [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt)
 before development.
 
-## Everyday startup
+## Windows · double-click to run
+
+1. In File Explorer, open the extracted LawAI project folder. Double-click
+   **Start LawAI.cmd** (shown as **Start LawAI** if extensions are hidden).
+   From VS Code PowerShell you can also use `& ".\Start LawAI.cmd"`.
+2. On first use, allow a few minutes for downloads. If Python 3.12 x64 or
+   Node.js 22.12+ with npm is missing, the launcher offers to install it with
+   Windows Package Manager. If that is unavailable, install
+   [Python 3.12 x64](https://www.python.org/downloads/windows/) and
+   [Node.js LTS](https://nodejs.org/) and double-click again.
+3. On a new database choose a password with 12–256 characters and type it
+   again. Typing is hidden. Sign in as **reviewer** and open **Synthetic Alpha**.
+4. Keep the launcher window open. If your browser did not open automatically,
+   visit [LawAI](http://127.0.0.1:5173/). Choose **Try a sample → Upload**.
+   For AI review, add your [Gemini settings](#gemini-free-tier) to the generated
+   `.env` file. Manual checks work without a key.
+5. Press **Ctrl+C** in that window to stop. Next time, double-click the same file.
+   It reuses your account and rebuilds when the frontend changes.
+
+This launcher targets Windows x64. It uses a private PostgreSQL 16 cluster in
+`.lawai/pgdata` and serves both the UI and API on port 5173. No Docker, WSL,
+`py` launcher or separate frontend terminal is required. Scans need Tesseract
+with English data on PATH or in `C:\Program Files\Tesseract-OCR`.
+Keep the project in a private, writable local folder. Preserve both `.lawai`
+and `.env` when updating. Never commit or share them. A new install creates
+random database passwords and uses port 55432. Existing settings are preserved.
+
+The Windows database is separate from Docker data and logins. Stop other
+servers using port 5173 or the database port in `.env` first. If you previously
+ran the frontend alone, stop its terminal with **Ctrl+C**. If the launcher
+reports a database error, check `.lawai/postgres.log` and keep the original
+database passwords. The extensionless `start` file is for Bash.
+
+## Everyday startup on Linux
 
 After the [one-time setup](#run-in-vs-code), start Docker and press
 **Ctrl+Shift+B** in VS Code, or run this from the repository root in Bash.
@@ -28,9 +61,7 @@ Your database, login and `.env` are preserved.
 
 Use **File → Open Folder** to open the LawAI root containing `docker-compose.yml`,
 `backend/`, `frontend/` and `.vscode/`. Run commands in a Bash terminal at that root.
-The tasks target Linux with Bash 4.3+ and curl. On Windows use a Linux workspace in VS Code's WSL
-extension with Docker Desktop integration enabled for that distribution.
-The upload worker uses Unix resource limits and the tasks use Linux virtualenv paths.
+The developer tasks below target Linux with Bash 4.3+ and curl. For native Windows use [Start LawAI.cmd](#windows--double-click-to-run) above.
 
 Install these tools first.
 
@@ -170,8 +201,8 @@ Use Ctrl+C in both terminals, then `docker compose stop db`.
 
 ## Review workspace
 
-After updating, run `npm ci --prefix frontend` and restart the app with the
-launcher so it applies migration 008. If starting manually, run the migration
+After updating, restart **Start LawAI.cmd** on Windows. On Linux run
+`npm ci --prefix frontend` and restart the launcher. Both apply migration 008. If starting manually, run the migration
 command above first. Use synthetic data only. A configured AI provider is
 needed for AI review. Keep its key in the server environment.
 

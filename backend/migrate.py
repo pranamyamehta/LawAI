@@ -35,7 +35,7 @@ def migrate():
             if not conn.execute(
                 "SELECT 1 FROM migrations WHERE name=%s", (path.name,)
             ).fetchone():
-                conn.execute(path.read_text())
+                conn.execute(path.read_text(encoding="utf-8"))
                 conn.execute("INSERT INTO migrations VALUES (%s)", (path.name,))
 
 
