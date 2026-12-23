@@ -13,7 +13,9 @@ esac
 python=backend/.venv/bin/python
 vite=frontend/node_modules/vite/bin/vite.js
 if [[ ! -f .env || ! -x $python || ! -f $vite ]]; then
-  echo "Complete the one-time .env and dependency setup in README.md first." >&2
+  [[ -f .env ]] || echo "Missing .env. Run cp -n .env.example .env and configure it." >&2
+  [[ -x $python ]] || echo "Missing Python environment. Run LawAI: Install dependencies." >&2
+  [[ -f $vite ]] || echo "Missing Vite. Run npm ci --prefix frontend." >&2
   exit 1
 fi
 for tool in docker node curl; do
