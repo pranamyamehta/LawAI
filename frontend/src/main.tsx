@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Login } from "./Login";
 import { Upload } from "./Upload";
 import { Review } from "./Review";
-import { client, Load, stamp, type Session, type Matter } from "./api";
+import { client, Load, stamp, type Api, type Session, type Matter } from "./api";
 import "./index.css";
 
 const tabs = ["Data room", "Findings", "RFIs", "Approval queue"] as const;
@@ -132,6 +132,7 @@ function App() {
             <span>/</span>
             <strong>{matter.name}</strong>
             <span className="pill">{matter.role.replace("_", " ")}</span>
+            <ExportReport api={api} id={matter.id} />
           </div>
           <nav aria-label="Matter sections">
             {tabs.map((tab) => (
@@ -163,3 +164,40 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+
+function ExportReport({ api, id }: { api: Api; id: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [controller] = useState(() => new AbortController());
+  useEffect(() => () => controller.abort(), [controller]);
+
+  async function download() {
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await api<Blob>(`/matters/${id}/report.docx`, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `LawAI-${id}.docx`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (e) {
+      if (!controller.signal.aborted)
+        setError(e instanceof Error ? e.message : "Report export failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button className="ml-auto" disabled={busy} onClick={download}>
+        {busy ? "Exporting…" : "Export DOCX"}
+      </button>
+      {error && <span role="alert">{error}</span>}
+    </>
+  );
+}

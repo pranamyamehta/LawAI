@@ -171,6 +171,10 @@ def test_upload_and_navigation(page):
     )
     button(page, "Upload").click()
     expect(page.get_by_role("cell", name="example.eml")).to_be_visible(timeout=15000)
+    with page.expect_download() as download:
+        button(page, "Export DOCX").click()
+    assert download.value.suggested_filename.endswith(".docx")
+    assert download.value.path().read_bytes().startswith(b"PK")
     button(page, "Findings").click()
     page.get_by_label("Workstream").select_option(label="Financing, Debt & Security")
     expect(page.get_by_text("DD-02")).to_have_count(0)

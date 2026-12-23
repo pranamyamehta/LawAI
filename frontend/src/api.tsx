@@ -28,6 +28,8 @@ export function client(token = "", expired?: () => void): Api {
           : "Request failed. Check your access and try again.",
       );
     }
+    if (response.headers.get("content-type")?.includes("wordprocessingml.document"))
+      return (await response.blob()) as T;
     return response.status === 204 ? (undefined as T) : response.json();
   };
 }

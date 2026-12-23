@@ -1,4 +1,6 @@
+from io import BytesIO
 from uuid import uuid4
+from zipfile import ZipFile
 
 import httpx
 import psycopg
@@ -589,3 +591,37 @@ async def test_partner_decision(client, dataset, role):
     ).status_code == 404
     rows = (await client.get(root + "/approvals")).json()["items"]
     assert any(r["approved"] and r["risk"] == "High" for r in rows)
+
+
+@pytest.mark.parametrize("role", list(Role))
+async def test_report_access_and_audit(client, dataset, role):
+    actor, own, _ = dataset[role]
+    root = f"/api/matters/{own}"
+    assert (await client.get(root + "/report.docx")).status_code == 401
+    await login(client, role)
+    for _, other, _ in dataset.values():
+        if other != own:
+            assert (
+                await client.get(f"/api/matters/{other}/report.docx")
+            ).status_code == 404
+    response = await client.get(root + "/report.docx")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert "attachment" in response.headers["content-disposition"]
+    assert "wordprocessingml.document" in response.headers["content-type"]
+    with ZipFile(BytesIO(response.content)) as doc:
+        xml = doc.read("word/document.xml").decode()
+        assert f">{role.value}<" in xml
+        for other_role in Role:
+            if other_role != role:
+                assert f">{other_role.value}<" not in xml
+        for code in ("DD_01", "DD_02", "RFI_01", "RFI_02"):
+            assert xml.count(f'w:anchor="{code}"') >= 2
+            assert xml.count(f'w:name="{code}"') == 1
+    logs = (await client.get(root + "/audit-logs")).json()["items"]
+    exports = [
+        event for event in logs if event["action"].startswith("report_exported:")
+    ]
+    assert len(exports) == 1
+    assert exports[0]["user_id"] == str(actor)
+    assert exports[0]["action"].split(":")[1] in xml

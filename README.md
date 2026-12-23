@@ -259,3 +259,28 @@ backend/.venv/bin/python -m pip install -r backend/requirements-ui.txt
 npm run build --prefix frontend
 PYTHONPATH=backend backend/.venv/bin/python -m pytest -q frontend/tests
 ```
+
+## Matter reports
+
+Choose **Export DOCX** inside an assigned matter. The authenticated endpoint
+`GET /api/matters/{matter_id}/report.docx` builds a fresh Word document from a
+single database snapshot. The audit reference in the header matches the
+`report_exported:<uuid>` event committed before download. No new migration,
+external model call or stored report copy is required.
+
+The report shows the latest workstream coverage alongside all recorded issues,
+versions, notes, reconciliation runs and internal waivers. Select a DD or RFI
+link to jump to its counterpart. The debt table uses financing evidence,
+debt balances and recognizable debt or charge comparison keys. All record
+comparisons also appear in Section 3. Unavailable fields such as target
+identifiers and deal date show **NOT EXPOSED**.
+
+Math/date verification requires every stored run to match a fresh all-pass
+reconciliation. Isolation checks compare recorded extraction flags against
+citations and gaps. They cannot detect OCR errors in the original images.
+Injection compliance and false closures require human review. The stamp check
+inspects the repeating Word header.
+
+[Open the synthetic report](docs/samples/synthetic-matter.docx). Regenerate it
+from the repository root with
+`PYTHONPATH=backend backend/.venv/bin/python backend/tests/test_report_docx.py`.
