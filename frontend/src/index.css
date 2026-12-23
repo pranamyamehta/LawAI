@@ -96,8 +96,7 @@ textarea {
   min-height: 76px;
 }
 h1,
-.brand,
-.signin aside p {
+.brand {
   font-family: Georgia, "Times New Roman", serif;
   font-weight: normal;
   letter-spacing: -0.035em;
@@ -180,63 +179,6 @@ thead th {
   color: var(--teal);
   letter-spacing: 0.16em;
 }
-.signin {
-  width: min(92%, 930px);
-  margin: clamp(40px, 10vh, 128px) auto;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--paper);
-  box-shadow: 0 15px 60px #18343011;
-  border: 1px solid var(--line);
-}
-.signin aside {
-  background: var(--ink);
-  color: #fffbec;
-  position: relative;
-  min-height: 530px;
-  padding: 46px 44px;
-}
-.signin aside .eyebrow {
-  color: #f2dcb5;
-}
-.signin aside p {
-  font-size: 48px;
-  margin-top: 4px;
-}
-.print {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  max-height: 68%;
-}
-.signin form {
-  padding: 48px clamp(32px, 5vw, 68px);
-  align-self: center;
-}
-.signin h1 {
-  margin: 12px 0 6px;
-}
-.signin label {
-  margin-top: 23px;
-}
-.signin input {
-  min-height: 45px;
-}
-.signin button {
-  margin-top: 28px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 46px;
-  font-size: 15px;
-}
-.signin button span {
-  font-size: 22px;
-}
 .matters {
   max-width: 860px;
   margin: 8vh auto;
@@ -277,22 +219,6 @@ thead th {
 .matterRow strong {
   flex: 1;
   min-width: 0;
-}
-.folder {
-  width: 22px;
-  height: 15px;
-  background: #bcdbce;
-  position: relative;
-  border-radius: 2px;
-}
-.folder::before {
-  content: "";
-  position: absolute;
-  top: -3px;
-  width: 11px;
-  height: 4px;
-  background: #bcdbce;
-  border-radius: 2px;
 }
 .workspace {
   width: min(94%, 1440px);
@@ -509,24 +435,6 @@ mark {
     order: 3;
     width: 100%;
     font-size: 10px;
-  }
-  .signin {
-    grid-template-columns: 1fr;
-    max-width: 470px;
-    margin: 32px auto;
-  }
-  .signin aside {
-    min-height: 116px;
-    padding: 24px;
-  }
-  .signin aside p {
-    font-size: 30px;
-  }
-  .print {
-    width: 30%;
-    left: auto;
-    right: 0;
-    max-height: 100%;
   }
   .room {
     grid-template-columns: 1fr;

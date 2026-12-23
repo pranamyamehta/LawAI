@@ -22,13 +22,43 @@ export function client(token = "", expired?: () => void): Api {
     if (response.status === 401) expired?.();
     if (!response.ok) {
       const detail = await response.json().catch(() => null);
+      if (response.status === 429 && path.endsWith("/reviews")) {
+        const seconds = Number(response.headers.get("Retry-After"));
+        throw new Error(
+          "The AI provider is busy. Try again " +
+            (seconds > 0 ? "in " + seconds + " seconds." : "later."),
+        );
+      }
+      if (path.endsWith("/reviews") && init.method === "POST") {
+        if (response.status === 503)
+          throw new Error(
+            "AI review is unavailable. Ask the administrator to check the provider, model and API key. You can still run manual checks.",
+          );
+        if (response.status === 502)
+          throw new Error(
+            "The response or its citations could not be validated. Nothing was saved. Try again.",
+          );
+      }
+      if (response.status === 422 && Array.isArray(detail?.detail)) {
+        const field = detail.detail[0];
+        throw new Error(
+          "Check " +
+            field.loc.slice(1).join(" ").replaceAll("_", " ") +
+            ". " +
+            field.msg,
+        );
+      }
       throw new Error(
         typeof detail?.detail === "string"
           ? detail.detail
           : "Request failed. Check your access and try again.",
       );
     }
-    if (response.headers.get("content-type")?.includes("wordprocessingml.document"))
+    if (
+      response.headers
+        .get("content-type")
+        ?.includes("wordprocessingml.document")
+    )
       return (await response.blob()) as T;
     return response.status === 204 ? (undefined as T) : response.json();
   };

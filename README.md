@@ -170,16 +170,32 @@ Use Ctrl+C in both terminals, then `docker compose stop db`.
 
 ## Review workspace
 
-Apply migration 007 before running the updated client and server. Sign in, open a
-matter, and select Data room, Findings, RFIs or Approval queue. Data stays scoped
-to the selected matter. The draft stamp applies throughout the workspace.
+After updating, run `npm ci --prefix frontend` and restart the app with the
+launcher so it applies migration 008. If starting manually, run the migration
+command above first. Use synthetic data only. A configured AI provider is
+needed for AI review. Keep its key in the server environment.
 
-- Data room supports new documents, revisions and processing status. Uploading
-  does not automatically send content for review. Use the review API described
-  below to produce findings. The RFIs screen displays existing linked records.
-- Filter findings by workstream, risk and gate. Select a citation for the
-  extracted source page, email or sheet with the referenced passage highlighted.
-  Escape closes the panel. Follow DD and RFI identifiers in either direction.
+1. Sign in and open your assigned test matter. **Quick guide** is available
+   from the header. The draft stamp applies throughout the workspace.
+2. In **Data room**, choose **Try a sample** and then **Upload** to save a
+   synthetic loan email. Alternatively, browse or drop a file. To add a
+   revision, choose the existing document under **Save as**.
+3. Choose **Run AI review** and confirm with **Start review**. This sends
+   masked text from readable evidence across all versions to the provider.
+   Each run adds to the matter. Open **Review history** to inspect coverage
+   across the 12 workstreams, source gaps and separate notes.
+4. Filter **Findings** by workstream, risk or gate. Select a citation to
+   see the passage highlighted in the extracted text. Escape closes the panel.
+   Select **Request info** or **RFIs → New RFI** to draft a request linked to
+   one or more findings. Follow DD and RFI links in either direction.
+   Saving a draft includes it in the report. No email is sent.
+5. In **Checks**, enter reported debt of 100 and outstanding principal of 90,
+   then choose **Run checks** to see a conflict. You can also compare share
+   counts, capital, dilution, dates and records. These checks use your manual
+   inputs and work without AI. Each run is saved. Missing inputs remain blocked.
+6. Open **Approval queue** to inspect decisions. **Export DOCX** downloads
+   the draft for the entire matter, including previous runs.
+
 - Only current matter partners may record draft decisions, assign risk or waive
   internal gates. Associates and deal leads can inspect the queue. Ratings come
   from the latest decision, with Unrated shown until a rating exists.
@@ -273,7 +289,9 @@ It ignores `LLM_ENDPOINT`. To use the existing chat completions adapter, set
 `LLM_MODEL` and the corresponding `LLM_API_KEY`. A blank provider preserves
 the existing chat completions configuration.
 
-### Run a review
+### Review API for developers
+
+For the browser workflow see [Review workspace](#review-workspace).
 
 1. Authenticate and upload synthetic records to an assigned matter.
 2. POST `/api/matters/{matter_id}/reviews` with the bearer token and no request

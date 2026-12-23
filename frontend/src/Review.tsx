@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Load, type Matter, type Api } from "./api";
 import type { Tab } from "./main";
 import { Evidence, type Citation } from "./Evidence";
@@ -6,6 +6,8 @@ import { Evidence, type Citation } from "./Evidence";
 type Finding = {
   code: string;
   summary: string;
+  evidence_tier: string;
+  statute_tag: string | null;
   workstream: number | null;
   verification_status: string;
   internal_gate_waived: boolean;
@@ -215,6 +217,7 @@ function ActionForm({
 
 export function Review({ matter, api, tab, code, go }: Props) {
   const root = "/matters/" + matter.id;
+  const [draft, setDraft] = useState<string>();
   const partner = matter.role === "partner";
   const [work, setWork] = useState("");
   const [risk, setRisk] = useState("");
@@ -291,6 +294,34 @@ export function Review({ matter, api, tab, code, go }: Props) {
                     refresh();
                   }}
                 />
+              )}
+              {draft !== undefined ? (
+                <DraftRFI
+                  api={api}
+                  root={root}
+                  initial={draft}
+                  findings={findings}
+                  close={() => setDraft(undefined)}
+                  done={(id) => {
+                    setDraft(undefined);
+                    setMessage("Request saved as a draft.");
+                    go("RFIs", id);
+                  }}
+                />
+              ) : (
+                tab === "RFIs" && (
+                  <div className="draftAction">
+                    {findings.length ? (
+                      <button className="primary" onClick={() => setDraft("")}>
+                        New RFI
+                      </button>
+                    ) : (
+                      <button onClick={() => go("Data room")}>
+                        Run a review to get findings first
+                      </button>
+                    )}
+                  </div>
+                )
               )}
               <section className="card">
                 <div className="bar">
@@ -439,7 +470,11 @@ export function Review({ matter, api, tab, code, go }: Props) {
                                 </span>
                                 <small>{f.verification_status}</small>
                               </td>
-                              <td>{sources(f)}</td>
+                              <td>
+                                {sources(f)}
+                                <small>{f.evidence_tier}</small>
+                                <small>{f.statute_tag}</small>
+                              </td>
                               <td>
                                 {queue ? (
                                   <div className="stack">
@@ -482,18 +517,24 @@ export function Review({ matter, api, tab, code, go }: Props) {
                                         </button>
                                       )}
                                   </div>
-                                ) : linked.length ? (
-                                  linked.map((l) => (
-                                    <button
-                                      key={l.rfi_code}
-                                      className="link"
-                                      onClick={() => go("RFIs", l.rfi_code)}
-                                    >
-                                      {l.rfi_code}
-                                    </button>
-                                  ))
                                 ) : (
-                                  "None"
+                                  <div>
+                                    {linked.map((l) => (
+                                      <button
+                                        key={l.rfi_code}
+                                        className="link"
+                                        onClick={() => go("RFIs", l.rfi_code)}
+                                      >
+                                        {l.rfi_code}
+                                      </button>
+                                    ))}
+                                    <button
+                                      disabled={draft !== undefined}
+                                      onClick={() => setDraft(f.code)}
+                                    >
+                                      Request info
+                                    </button>
+                                  </div>
                                 )}
                               </td>
                             </tr>
@@ -558,5 +599,90 @@ export function Review({ matter, api, tab, code, go }: Props) {
         }}
       </Load>
     </>
+  );
+}
+
+function DraftRFI({
+  api,
+  root,
+  initial,
+  findings,
+  close,
+  done,
+}: {
+  api: Api;
+  root: string;
+  initial: string;
+  findings: Finding[];
+  close: () => void;
+  done: (id: string) => void;
+}) {
+  const [busy, pending] = useState(false),
+    [error, warn] = useState("");
+  const [controller] = useState(() => new AbortController());
+  useEffect(() => () => controller.abort(), [controller]);
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const request = String(data.get("request")).trim(),
+      links = data.getAll("code");
+    if (!request || !links.length || links.length > 100) {
+      warn("Enter a request and select 1 to 100 findings.");
+      return;
+    }
+    pending(true);
+    warn("");
+    try {
+      const result = await api<{ code: string }>(root + "/rfis", {
+        signal: controller.signal,
+        method: "POST",
+        body: JSON.stringify({ request, findings: links }),
+      });
+      if (!controller.signal.aborted) done(result.code);
+    } catch (e) {
+      warn((e as Error).message);
+      pending(false);
+    }
+  }
+  return (
+    <form className="card draftForm" onSubmit={save}>
+      <fieldset disabled={busy}>
+        <h2>Draft a request for information</h2>
+        <label>
+          Request text
+          <textarea
+            autoFocus
+            required
+            maxLength={2000}
+            name="request"
+            placeholder="Please provide a copy of…"
+          />
+        </label>
+        <fieldset className="options">
+          <legend>Link to findings</legend>
+          {findings.map((f) => (
+            <label key={f.code}>
+              <input
+                type="checkbox"
+                name="code"
+                value={f.code}
+                defaultChecked={f.code === initial}
+              />
+              {f.code} · {f.summary}
+            </label>
+          ))}
+        </fieldset>
+        <p className="muted">
+          Saved to this matter and included in exports. Nothing will be sent.
+        </p>
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          <button className="primary">{busy ? "Saving…" : "Save draft"}</button>
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+        </div>
+      </fieldset>
+    </form>
   );
 }

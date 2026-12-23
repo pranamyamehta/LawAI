@@ -1,33 +1,37 @@
 import { useState, type FormEvent } from "react";
-import { client, type Session } from "./api";
+import {
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  UserRound,
+  Landmark,
+  ShieldCheck,
+} from "lucide-react";
+import { client, stamp, type Session } from "./api";
+import { Landscape } from "./Landscape";
 
-function Print() {
+export function Brand() {
   return (
-    <svg className="print" aria-hidden="true" viewBox="0 0 520 400" fill="none">
-      <circle cx="270" cy="159" r="106" fill="#e4a96e" />
-      <g stroke="#f4e6c3" strokeWidth="1.4">
-        {Array.from({ length: 34 }, (_, i) => (
-          <path
-            key={i}
-            d={`M${12 + i * 6} 400V214a${239 - i * 6} ${204 - i * 5} 0 0 1 ${478 - i * 12} 0V400`}
-          />
-        ))}
-      </g>
-      <path d="M0 276 255 352 520 244V400H0Z" fill="#103e39" />
-      {Array.from({ length: 22 }, (_, i) => (
-        <path
-          key={i}
-          d={`M0 ${276 + i * 6} 255 ${352 + i * 6} 520 ${244 + i * 6}`}
-          stroke="#f4e6c3"
-        />
-      ))}
-    </svg>
+    <div className="brand">
+      <Landmark aria-hidden="true" />
+      LawAI
+    </div>
   );
 }
 
-export function Login({ onLogin }: { onLogin: (s: Session) => void }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+export function Login({
+  onLogin,
+  online,
+  message,
+}: {
+  onLogin: (s: Session) => void;
+  online: string;
+  message: string;
+}) {
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [show, setShow] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -47,40 +51,82 @@ export function Login({ onLogin }: { onLogin: (s: Session) => void }) {
     }
   }
   return (
-    <main className="signin">
-      <aside aria-hidden="true">
-        <span className="eyebrow">LawAI &nbsp; / &nbsp; Due diligence</span>
-        <p>Matter review</p>
-        <Print />
+    <main className="loginPage">
+      <aside>
+        <Brand />
+        <div className="pitch">
+          <p>
+            Legal due diligence,
+            <br />
+            <em>in one place.</em>
+          </p>
+          <span>Review evidence, flag risks and prepare your report.</span>
+        </div>
+        <Landscape />
       </aside>
-      <form onSubmit={submit}>
-        <p className="eyebrow">Private workspace</p>
-        <h1>Sign in</h1>
-        <p className="muted">Use your assigned LawAI account.</p>
-        <label>
-          Username
-          <input
-            required
-            name="username"
-            autoComplete="username"
-            maxLength={100}
-          />
-        </label>
-        <label>
-          Password
-          <input
-            required
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            maxLength={256}
-          />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"} <span aria-hidden="true">→</span>
-        </button>
-      </form>
+      <section className="access">
+        <div className="connection">
+          <i data-online={online} />
+          {online === "Online"
+            ? "System online"
+            : online === "Checking"
+              ? "Connecting…"
+              : "Server offline"}
+        </div>
+        <form onSubmit={submit}>
+          <div className="loginIcon">
+            <LockKeyhole />
+          </div>
+          <h1>Welcome back</h1>
+          <p className="muted">Sign in to your review workspace.</p>
+          {message && <p role="alert">{message}</p>}
+          <label htmlFor="username">Username</label>
+          <div className="inputIcon">
+            <UserRound />
+            <input
+              id="username"
+              required
+              name="username"
+              placeholder="Enter your username"
+              autoComplete="username"
+              maxLength={100}
+            />
+          </div>
+          <label htmlFor="password">Password</label>
+          <div className="inputIcon">
+            <LockKeyhole />
+            <input
+              id="password"
+              required
+              name="password"
+              type={show ? "text" : "password"}
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              maxLength={256}
+            />
+            <button
+              type="button"
+              aria-label={show ? "Mask characters" : "Reveal characters"}
+              onClick={() => setShow(!show)}
+            >
+              {show ? <EyeOff /> : <Eye />}
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <button className="primary submit" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in"} <ArrowRight />
+          </button>
+          <details>
+            <summary>Need help signing in?</summary>Use the account assigned to
+            your matter. For the local demo, use <b>reviewer</b> and the
+            password chosen during setup. If the server is offline, start LawAI
+            and refresh.
+          </details>
+        </form>
+        <footer>
+          <ShieldCheck /> <span>{stamp}</span>
+        </footer>
+      </section>
     </main>
   );
 }

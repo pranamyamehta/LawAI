@@ -604,3 +604,34 @@ async def test_report_access_and_audit(client, dataset, role):
     assert len(exports) == 1
     assert exports[0]["user_id"] == str(actor)
     assert exports[0]["action"].split(":")[1] in xml
+
+
+async def test_scoped_history_and_rfi_drafting(client, dataset):
+    root = f"/api/matters/{dataset[Role.ASSOCIATE][1]}"
+    other = f"/api/matters/{dataset[Role.PARTNER][1]}"
+    body = {
+        "request": "Please provide the signed synthetic extract.",
+        "findings": ["DD-01", "DD-02"],
+    }
+    assert (await client.post(root + "/rfis", json=body)).status_code == 401
+    await login(client, Role.ASSOCIATE)
+    for path in ["/reviews", "/checks"]:
+        assert (await client.get(other + path)).status_code == 404
+        assert (await client.get(root + path)).status_code == 200
+    assert (await client.post(other + "/rfis", json=body)).status_code == 404
+    assert (
+        await client.post(root + "/rfis", json=body | {"findings": ["DD-01", "DD-999"]})
+    ).status_code == 404
+    assert (
+        await client.post(root + "/rfis", json=body | {"request": " "})
+    ).status_code == 422
+    response = await client.post(root + "/rfis", json=body)
+    assert response.status_code == 201 and response.json()["code"] == "RFI-03"
+    links = (await client.get(root + "/finding-rfis")).json()["items"]
+    assert {r["finding_code"] for r in links if r["rfi_code"] == "RFI-03"} == set(
+        body["findings"]
+    )
+    assert any(
+        e["action"] == "rfi_drafted:RFI-03"
+        for e in (await client.get(root + "/audit-logs")).json()["items"]
+    )
