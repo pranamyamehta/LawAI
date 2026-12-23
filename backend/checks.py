@@ -161,3 +161,13 @@ def check_gates(matter: Access, conn: SessionDB):
         (matter.id,),
     ).fetchall()
     return {"stamp": STAMP, "items": items}
+
+
+@router.get("/checks")
+def check_history(matter: Access, conn: SessionDB):
+    rows = conn.execute(
+        """SELECT id,created_at FROM check_runs WHERE matter_id=%s
+                          ORDER BY created_at DESC,id DESC""",
+        (matter.id,),
+    ).fetchall()
+    return {"stamp": STAMP, "items": rows}

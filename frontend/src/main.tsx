@@ -1,12 +1,61 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Login } from "./Login";
+import { Brand, Login } from "./Login";
 import { Upload } from "./Upload";
 import { Review } from "./Review";
-import { client, Load, stamp, type Api, type Session, type Matter } from "./api";
+import {
+  client,
+  Load,
+  stamp,
+  type Api,
+  type Session,
+  type Matter,
+} from "./api";
+import { Checks } from "./Checks";
+import { Landscape } from "./Landscape";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Calculator,
+  ClipboardCheck,
+  Download,
+  FileSearch,
+  FolderOpen,
+  LogOut,
+  MessagesSquare,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import { useRef } from "react";
 import "./index.css";
+import "./workspace.css";
 
-const tabs = ["Data room", "Findings", "RFIs", "Approval queue"] as const;
+const tabs = [
+  "Data room",
+  "Findings",
+  "Checks",
+  "RFIs",
+  "Approval queue",
+] as const;
+const icons = [
+  FolderOpen,
+  FileSearch,
+  Calculator,
+  MessagesSquare,
+  ClipboardCheck,
+];
+const hints = {
+  "Data room":
+    "Upload synthetic evidence, then run a review across all 12 workstreams.",
+  Findings:
+    "Open an evidence link to check a passage. Request missing records from the last column.",
+  Checks:
+    "Compare figures, dates and records using the values you enter. No AI is involved.",
+  RFIs: "Requests for information are saved as drafts for your report. Nothing is sent externally.",
+  "Approval queue":
+    "Review draft findings and outstanding checks. A waiver leaves the underlying defect open.",
+};
 export type Tab = (typeof tabs)[number];
 function App() {
   const [session, signIn] = useState<Session>();
@@ -46,50 +95,47 @@ function App() {
   useEffect(() => {
     document.querySelector<HTMLElement>("main h1")?.focus();
   }, [matter, screen, session]);
+  if (!session)
+    return (
+      <Login
+        online={online}
+        message={message}
+        onLogin={(s) => {
+          notify("");
+          signIn(s);
+        }}
+      />
+    );
   return (
     <>
       <header>
-        <div className="brand">
-          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="7" fill="#104941" />
-            <path
-              d="M7 23V13a9 9 0 0 1 18 0v10M11 23V13a5 5 0 0 1 10 0v10M5 25h22"
-              stroke="#fff8e9"
-              fill="none"
-              strokeWidth="1.6"
-            />
-            <circle cx="16" cy="15" r="2.7" fill="#f3b476" />
-          </svg>
-          LawAI
-        </div>
+        <Brand />
         <span className="stamp">{stamp}</span>
         <div className="account">
-          {session ? (
-            <>
-              <span>{session.user.username}</span>
-              <button onClick={logout}>Sign out</button>
-            </>
-          ) : (
-            <span>Backend · {online}</span>
-          )}
+          <Guide />
+          <span className="avatar" aria-hidden="true">
+            {session.user.username.slice(0, 1).toUpperCase()}
+          </span>
+          <span>{session.user.username}</span>
+          <button onClick={logout}>
+            <LogOut />
+            Sign out
+          </button>
         </div>
       </header>
-      {message && (
-        <p className="notice" role="alert">
-          {message}
-        </p>
-      )}
-      {!session ? (
-        <Login
-          onLogin={(s) => {
-            notify("");
-            signIn(s);
-          }}
-        />
-      ) : !matter ? (
+      {!matter ? (
         <main className="matters">
-          <p className="eyebrow">Review workspace</p>
-          <h1 tabIndex={-1}>Your matters</h1>
+          <div className="welcome">
+            <Landscape />
+            <div>
+              <p className="eyebrow">Review workspace</p>
+              <h1 tabIndex={-1}>Your matters</h1>
+              <p>
+                Choose a matter to review its documents and prepare a draft
+                report.
+              </p>
+            </div>
+          </div>
           <Load
             label="matters"
             load={(signal) => api<Matter[]>("/matters", { signal })}
@@ -98,7 +144,10 @@ function App() {
               <section className="card">
                 <div className="bar">
                   <strong>{rows.length} assigned</strong>
-                  <button onClick={reload}>Refresh</button>
+                  <button onClick={reload}>
+                    <RefreshCw />
+                    Refresh
+                  </button>
                 </div>
                 {rows.length === 0 ? (
                   <p className="notice">No matters assigned to this account.</p>
@@ -112,10 +161,12 @@ function App() {
                         select(m);
                       }}
                     >
-                      <span className="folder" aria-hidden="true" />
+                      <span className="folderIcon">
+                        <FolderOpen />
+                      </span>
                       <strong>{m.name}</strong>
                       <span className="pill">{m.role.replace("_", " ")}</span>
-                      <span aria-hidden="true">→</span>
+                      <ArrowRight />
                     </button>
                   ))
                 )}
@@ -127,7 +178,7 @@ function App() {
         <main className="workspace" key={matter.id}>
           <div className="crumb">
             <button className="link" onClick={() => select(undefined)}>
-              ← All matters
+              <ArrowLeft /> All matters
             </button>
             <span>/</span>
             <strong>{matter.name}</strong>
@@ -135,28 +186,40 @@ function App() {
             <ExportReport api={api} id={matter.id} />
           </div>
           <nav aria-label="Matter sections">
-            {tabs.map((tab) => (
-              <button
-                key={tab}
-                aria-current={screen.tab === tab ? "page" : undefined}
-                onClick={() => go(tab)}
-              >
-                {tab}
-              </button>
-            ))}
+            {tabs.map((tab, i) => {
+              const Icon = icons[i];
+              return (
+                <button
+                  key={tab}
+                  aria-current={screen.tab === tab ? "page" : undefined}
+                  onClick={() => go(tab)}
+                >
+                  <Icon />
+                  {tab}
+                </button>
+              );
+            })}
           </nav>
-          <h1 tabIndex={-1}>{screen.tab}</h1>
-          {screen.tab === "Data room" ? (
-            <Upload matter={matter.id} api={api} />
+          <h1 tabIndex={-1}>
+            {screen.tab === "RFIs" ? "Requests for information" : screen.tab}
+          </h1>
+          <p className="subtitle">{hints[screen.tab]}</p>
+          <div hidden={screen.tab !== "Data room"}>
+            <Upload matter={matter.id} api={api} go={go} />
+          </div>
+          {screen.tab === "Checks" ? (
+            <Checks api={api} root={"/matters/" + matter.id} go={go} />
           ) : (
-            <Review
-              key={screen.tab + screen.code}
-              matter={matter}
-              api={api}
-              tab={screen.tab}
-              code={screen.code}
-              go={go}
-            />
+            screen.tab !== "Data room" && (
+              <Review
+                key={screen.tab + screen.code}
+                matter={matter}
+                api={api}
+                tab={screen.tab}
+                code={screen.code}
+                go={go}
+              />
+            )
           )}
         </main>
       )}
@@ -194,10 +257,53 @@ function ExportReport({ api, id }: { api: Api; id: string }) {
 
   return (
     <>
-      <button className="ml-auto" disabled={busy} onClick={download}>
+      <button className="ml-auto export" disabled={busy} onClick={download}>
+        <Download />
         {busy ? "Exporting…" : "Export DOCX"}
       </button>
       {error && <span role="alert">{error}</span>}
+    </>
+  );
+}
+
+function Guide() {
+  const ref = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button onClick={() => ref.current?.showModal()}>
+        <BookOpen />
+        Quick guide
+      </button>
+      <dialog ref={ref} aria-label="Quick guide">
+        <div className="bar">
+          <h2>Quick guide</h2>
+          <button onClick={() => ref.current?.close()}>
+            <X />
+            Close
+          </button>
+        </div>
+        <div className="passage">
+          <p className="stamp">{stamp}</p>
+          {tabs.map((tab, i) => (
+            <div key={tab}>
+              <h2>
+                {i + 1}. {tab}
+              </h2>
+              <p>
+                {
+                  [
+                    "Open a matter and upload a file, or try the sample email. Ready means text was extracted. Run AI review to analyze readable text across all versions. An illegible page needs a clearer copy.",
+                    "Select a citation to see the exact passage. A blocked gate means evidence is missing, unclear or contradictory. A partner assigns the risk rating.",
+                    "Enter figures from the records. Check totals, ownership, loans and dates. Missing inputs remain open in the report.",
+                    "Use New RFI to draft a request for information. Link it to the findings it addresses. It stays in the workspace until you export.",
+                    "A partner can approve or return a draft and record a reason for a waiver. Approval does not verify the facts. Export DOCX downloads the entire matter, including past runs.",
+                  ][i]
+                }
+              </p>
+            </div>
+          ))}
+        </div>
+      </dialog>
     </>
   );
 }

@@ -125,3 +125,13 @@ def read_review(review_id: UUID, matter: Access, conn: SessionDB):
     if not row:
         raise HTTPException(404, "Review not found")
     return {"id": row["id"], "created_at": row["created_at"], **row["result"]}
+
+
+@router.get("")
+def review_history(matter: Access, conn: SessionDB):
+    rows = conn.execute(
+        """SELECT id,created_at FROM reviews WHERE matter_id=%s
+                          ORDER BY created_at DESC,id DESC""",
+        (matter.id,),
+    ).fetchall()
+    return {"stamp": "DRAFT – FOR ASSOCIATE/PARTNER REVIEW", "items": rows}

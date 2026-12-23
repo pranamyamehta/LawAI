@@ -238,3 +238,95 @@ def test_login_and_retry(page):
     page.get_by_role("button", name="Sign in").click()
     button(page, "Retry").click()
     expect(page.get_by_text("Synthetic Harbor", exact=True)).to_be_visible()
+
+
+def test_guided_review(page, monkeypatch):
+    import json
+
+    from llm import get_client
+
+    class SampleClient:
+        def complete(self, *, system, sources, schema):
+            source = next(
+                s
+                for s in sources
+                if s["tier"] == "MGMT_CLAIM" and "loan repayment overdue" in s["text"]
+            )
+            assert "example.test" not in str(sources)
+            return json.dumps(
+                {
+                    "evidence": [],
+                    "findings": [
+                        {
+                            "workstream": 3,
+                            "issue": "payment",
+                            "status": "UNVERIFIED",
+                            "citations": [
+                                {
+                                    "part": source["part"],
+                                    "quote": "loan repayment overdue",
+                                }
+                            ],
+                            "statute_tag": None,
+                        }
+                    ],
+                    "drafting": [],
+                    "structuring": [],
+                }
+            )
+
+    monkeypatch.setitem(app.dependency_overrides, get_client, SampleClient)
+    login(page, "associate")
+    button(page, "Quick guide").click()
+    button(page, "Close").click()
+    button(page, "Try a sample").click()
+    expect(button(page, "Run AI review")).to_be_disabled()
+    button(page, "Upload").click()
+    expect(page.get_by_role("cell", name="Sample loan update.eml")).to_be_visible()
+    button(page, "Run AI review").click()
+    button(page, "Cancel").click()
+    expect(page.get_by_text("Review history")).to_have_count(0)
+    button(page, "Run AI review").click()
+    button(page, "Start review").click()
+    expect(page.get_by_text("Review complete", exact=False)).to_be_visible(
+        timeout=15000
+    )
+    page.get_by_text("Workstream coverage", exact=False).click()
+    expect(page.locator(".coverage p")).to_have_count(12)
+    button(page, "View findings").click()
+    row = page.get_by_role("row").filter(has_text="DD-03")
+    expect(row).to_contain_text("MGMT_CLAIM")
+    row.locator("button.link").first.click()
+    expect(page.locator("mark")).to_contain_text("Loan repayment overdue")
+    page.keyboard.press("Escape")
+    row.get_by_text("Request info").click()
+    page.get_by_label("Request text").fill("Provide payment confirmation")
+    page.get_by_label("DD-01", exact=False).check()
+    button(page, "Save draft").click()
+    expect(page.get_by_text("Provide payment confirmation")).to_be_visible()
+    expect(button(page, "DD-01")).to_be_visible()
+    button(page, "DD-03").click()
+    expect(button(page, "RFI-02")).to_be_visible()
+    page.reload()
+    login(page, "associate")
+    expect(page.get_by_text("Review history")).to_be_visible()
+
+
+def test_check_form(page):
+    login(page, "associate")
+    button(page, "Checks").click()
+    button(page, "Run checks").click()
+    expect(page.get_by_role("alert")).to_contain_text("at least one value")
+    page.get_by_label("Reported debt").fill("100.000000000000000001")
+    page.get_by_label("Outstanding principal").fill("100")
+    page.get_by_text("Tracker, registry and agreement", exact=True).click()
+    page.get_by_label("Record ID").fill("charge-1")
+    for label in ("Tracker", "Agreement", "Registry"):
+        page.get_by_label(label, exact=True).fill("open")
+    button(page, "Run checks").click()
+    expect(page.get_by_text("Checks saved", exact=False)).to_be_visible()
+    row = page.get_by_role("row").filter(has_text="100.000000000000000001")
+    expect(row).to_contain_text("CONFLICTED")
+    expect(page.get_by_role("row").filter(has_text="charge-1")).to_contain_text("PASS")
+    button(page, "View approval queue").click()
+    expect(page.get_by_role("heading", name="Approval queue")).to_be_visible()
