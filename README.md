@@ -1,6 +1,6 @@
 # LawAI
 
-Phase 5 adds deterministic checks and audited internal gate waivers. Use synthetic data only.
+Phase 6 connects the LawAI review workspace to the matter API. Use synthetic data only.
 See [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt) before development.
 
 ## Local setup
@@ -50,9 +50,30 @@ npm run dev --prefix frontend
 ```
 
 Open the local URL printed by Vite (normally http://localhost:5173).
-The page checks the backend on load and every 15 seconds. Vite proxies
+The page checks the backend on load and every 30 seconds on the login screen. Vite proxies
 `GET /health` to http://127.0.0.1:8000/health. A healthy API returns
 `{"status":"ok"}`. This measures API availability independently of PostgreSQL.
+
+## Review workspace
+
+Apply migration 007 before running the updated client and server. Sign in, open a
+matter, and select Data room, Findings, RFIs or Approval queue. Data stays scoped
+to the selected matter. The draft stamp applies throughout the workspace.
+
+- Data room supports new documents, revisions and processing status. Uploading
+  does not automatically send content for review. Use the review API described
+  below to produce findings. The RFIs screen displays existing linked records.
+- Filter findings by workstream, risk and gate. Select a citation for the
+  extracted source page, email or sheet with the referenced passage highlighted.
+  Escape closes the panel. Follow DD and RFI identifiers in either direction.
+- Only current matter partners may record draft decisions, assign risk or waive
+  internal gates. Associates and deal leads can inspect the queue. Ratings come
+  from the latest decision, with Unrated shown until a rating exists.
+  Blocked drafts can be returned for revision. Approval requires any eligible
+  internal waiver first. Neither operation verifies evidence or cures a defect.
+- The queue uses GET `/api/matters/{matter_id}/check-gates` and POST
+  `/api/matters/{matter_id}/findings/{code}/decisions` with an approved boolean
+  and a risk of Low, Medium, High or Critical. Decisions are append-only.
 
 ## Access model
 
@@ -197,7 +218,7 @@ Example synthetic request
   Contradictions remain CONFLICTED and BLOCKED_PENDING_EVIDENCE for counsel.
   In the example, debt and charge status conflict and expiry precedes closing.
 
-Only a current partner or deal lead on that matter may POST
+Only a current partner on that matter may POST
 `{"reason":"Synthetic exception pending counsel review"}` to either
 `/api/matters/{matter_id}/checks/{run_id}/{key}/waive` (for example, key
 `debt`) or `/api/matters/{matter_id}/findings/{code}/waive` for a blocked
@@ -224,3 +245,17 @@ and writes production assets to frontend/dist.
 
 Stop both development servers with Ctrl+C. Run `docker compose down` from the
 root to stop PostgreSQL and keep the named data volume.
+
+### Browser integration tests
+
+With the database running and the root .env loaded as above, use the following
+commands from the repository root. The tests serve the built frontend and real
+FastAPI routes on an ephemeral loopback port and remove their temporary PostgreSQL
+schema afterward. If system Chromium is unavailable, install it first with
+`backend/.venv/bin/python -m playwright install chromium` after installing requirements.
+
+```bash
+backend/.venv/bin/python -m pip install -r backend/requirements-ui.txt
+npm run build --prefix frontend
+PYTHONPATH=backend backend/.venv/bin/python -m pytest -q frontend/tests
+```

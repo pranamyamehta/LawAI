@@ -456,8 +456,8 @@ async def test_review_api(client, dataset):
         app.dependency_overrides.pop(get_client)
 
 
-@pytest.mark.parametrize("role", [Role.PARTNER, Role.DEAL_LEAD])
-async def test_internal_waiver(client, dataset, role):
+async def test_internal_waiver(client, dataset):
+    role = Role.PARTNER
     user, matter, _ = dataset[role]
     root = f"/api/matters/{matter}"
     await login(client, role)
@@ -498,12 +498,13 @@ async def test_internal_waiver(client, dataset, role):
     ).status_code == 409
 
 
-async def test_waiver_denied(client, dataset):
-    user, matter, _ = dataset[Role.ASSOCIATE]
+@pytest.mark.parametrize("role", [Role.ASSOCIATE, Role.DEAL_LEAD])
+async def test_waiver_denied(client, dataset, role):
+    user, matter, _ = dataset[role]
     root = f"/api/matters/{matter}"
     body = {"reason": "Synthetic request"}
     assert (await client.post(root + "/checks", json={})).status_code == 401
-    token = await login(client, Role.ASSOCIATE)
+    token = await login(client, role)
     run = (await client.post(root + "/checks", json={})).json()
     path = "/checks/" + run["id"]
     assert (
@@ -564,3 +565,27 @@ async def test_finding_waiver_follows_live_role(client, dataset):
         and finding["verification_status"] == "CONFLICTED"
     )
     assert (await client.post(path, json=reason)).status_code == 409
+
+
+@pytest.mark.parametrize("role", list(Role))
+async def test_partner_decision(client, dataset, role):
+    await login(client, role)
+    root = f"/api/matters/{dataset[role][1]}"
+    path = root + "/findings/DD-01/decisions"
+    body = {"approved": True, "risk": "High"}
+    result = await client.post(path, json=body)
+    if role != Role.PARTNER:
+        assert result.status_code == 403
+        return
+    assert result.status_code == 201, result.text
+    assert (
+        await client.post(path, json={**body, "risk": "Unknown"})
+    ).status_code == 422
+    assert (
+        await client.post(
+            f"/api/matters/{dataset[Role.ASSOCIATE][1]}/findings/DD-01/decisions",
+            json=body,
+        )
+    ).status_code == 404
+    rows = (await client.get(root + "/approvals")).json()["items"]
+    assert any(r["approved"] and r["risk"] == "High" for r in rows)

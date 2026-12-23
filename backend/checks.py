@@ -1,12 +1,12 @@
 """Matter-scoped checks and internal gate decisions, independent of model reviews."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from psycopg import errors
 from psycopg.types.json import Jsonb
-from pydantic import StringConstraints
+from pydantic import StrictBool, StringConstraints
 
 from auth import SessionDB
 from matters import get_matter
@@ -27,15 +27,13 @@ class Waiver(Inputs):
     ]
 
 
-def require_lead(matter: Access):
-    if matter.role not in (Role.PARTNER, Role.DEAL_LEAD):
-        raise HTTPException(
-            403, "Only a matter partner or deal lead may waive an internal gate"
-        )
+def require_partner(matter: Access):
+    if matter.role != Role.PARTNER:
+        raise HTTPException(403, "Only a matter partner can perform this action")
     return matter
 
 
-Lead = Annotated[Matter, Depends(require_lead)]
+Partner = Annotated[Matter, Depends(require_partner)]
 
 
 @router.post("/checks", status_code=201)
@@ -75,7 +73,7 @@ def record_waiver(conn, matter_id, reason, *, run_id=None, key=None, code=None):
             """INSERT INTO audit_logs
             (matter_id,user_id,action,check_run_id,check_key,finding_code,reason)
             SELECT matter_id,user_id,'internal_gate_waived',%s,%s,%s,%s
-            FROM memberships WHERE matter_id=%s AND role IN ('partner','deal_lead')
+            FROM memberships WHERE matter_id=%s AND role='partner'
             RETURNING *""",
             (run_id, key, code, reason, matter_id),
         ).fetchone()
@@ -94,7 +92,7 @@ def record_waiver(conn, matter_id, reason, *, run_id=None, key=None, code=None):
 
 
 @router.post("/checks/{run_id}/{key}/waive", status_code=201)
-def waive_check(run_id: UUID, key: str, body: Waiver, matter: Lead, conn: SessionDB):
+def waive_check(run_id: UUID, key: str, body: Waiver, matter: Partner, conn: SessionDB):
     row = conn.execute(
         """SELECT checks -> %s::text AS item FROM check_runs
                         WHERE matter_id=%s AND id=%s""",
@@ -108,7 +106,7 @@ def waive_check(run_id: UUID, key: str, body: Waiver, matter: Lead, conn: Sessio
 
 
 @router.post("/findings/{code}/waive", status_code=201)
-def waive_finding(code: str, body: Waiver, matter: Lead, conn: SessionDB):
+def waive_finding(code: str, body: Waiver, matter: Partner, conn: SessionDB):
     row = conn.execute(
         """SELECT verification_status FROM findings
                          WHERE matter_id=%s AND code=%s""",
@@ -119,3 +117,47 @@ def waive_finding(code: str, body: Waiver, matter: Lead, conn: SessionDB):
     if row["verification_status"] not in ("CONFLICTED", "MISSING"):
         raise HTTPException(409, "Finding has no blocked gate")
     return record_waiver(conn, matter.id, body.reason, code=code)
+
+
+class Decision(Inputs):
+    approved: StrictBool
+    risk: Literal["Low", "Medium", "High", "Critical"]
+
+
+@router.post("/findings/{code}/decisions", status_code=201)
+def decide(code: str, body: Decision, matter: Partner, conn: SessionDB):
+    """Review the draft only. Never change verification status or waive a gate."""
+    try:
+        event = conn.execute(
+            """
+            INSERT INTO approvals (matter_id,user_id,finding_code,approved,risk,created_at)
+            SELECT f.matter_id,m.user_id,f.code,%s,%s,clock_timestamp()
+            FROM findings f JOIN memberships m ON m.matter_id=f.matter_id
+            WHERE f.matter_id=%s AND f.code=%s AND m.role='partner'
+            RETURNING *""",
+            (body.approved, body.risk, matter.id, code),
+        ).fetchone()
+    except errors.InsufficientPrivilege:
+        raise HTTPException(409, "Cannot approve with an unresolved gate") from None
+    if not event:
+        raise HTTPException(404, "Finding not found")
+    conn.execute(
+        "INSERT INTO audit_logs (matter_id,user_id,action) VALUES (%s,%s,%s)",
+        (matter.id, event["user_id"], f"decision:{event['id']}:{code}"),
+    )
+    return {"stamp": STAMP, "decision": event}
+
+
+@router.get("/check-gates")
+def check_gates(matter: Access, conn: SessionDB):
+    items = conn.execute(
+        """
+        SELECT r.id, r.created_at, c.key, c.value AS outcome, a.reason
+        FROM check_runs r CROSS JOIN LATERAL jsonb_each(r.checks) c
+        LEFT JOIN audit_logs a ON a.matter_id=r.matter_id AND a.check_run_id=r.id
+            AND a.check_key=c.key
+        WHERE r.matter_id=%s AND c.value->>'gate'='BLOCKED_PENDING_EVIDENCE'
+        ORDER BY r.created_at DESC, c.key""",
+        (matter.id,),
+    ).fetchall()
+    return {"stamp": STAMP, "items": items}
