@@ -37,6 +37,24 @@ ran the frontend alone, stop its terminal with **Ctrl+C**. If the launcher
 reports a database error, check `.lawai/postgres.log` and keep the original
 database passwords. The extensionless `start` file is for Bash.
 
+### If an upload fails on Windows
+
+In a test matter, click **Try a sample → Upload**. This synthetic email
+exercises the document worker without OCR or a Gemini key. Look for **READY**.
+If it fails, stop LawAI with **Ctrl+C**, double-click **Start LawAI.cmd**
+and retry once. Keep your database and `.env` in place.
+
+| Message | What to check |
+| --- | --- |
+| W01, W02 or W04 | Windows could not apply the worker's safety limits. Run the launcher directly in File Explorer. |
+| W03 | Check that your Windows account can use its temporary folder. |
+| W05 or W06 | The worker failed to load or finish. Share the code and exit number with support. |
+| OCR unavailable | Install Tesseract with English language data for scanned pages. |
+| Invalid, unsupported or overly complex document | Check the file format and size limits below. For a PDF, try a fresh, unencrypted export from the original application. |
+
+For troubleshooting, share the error code, file type and whether the built-in
+sample worked. Keep private documents, credentials and `.env` out of messages.
+
 ## Everyday startup on Linux
 
 After the [one-time setup](#run-in-vs-code), start Docker and press

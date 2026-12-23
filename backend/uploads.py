@@ -6,12 +6,13 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
 from urllib.parse import quote, unquote
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import errors
@@ -56,32 +57,120 @@ def worker_environment(tmp):
     }
 
 
+@contextmanager
+def worker_job(env):
+    if sys.platform != "win32":
+        yield
+        return
+
+    # Keep the kill-on-close handle outside the worker. A Windows venv can
+    # launch a separate interpreter, so the interpreter joins by name.
+    name = "Local\\LawAI-" + uuid4().hex
+    try:
+        import pywintypes
+        import win32job
+    except (ImportError, OSError):
+        raise HTTPException(
+            503, "Windows upload protection could not load (W01)."
+        ) from None
+
+    try:
+        job = win32job.CreateJobObject(None, name)
+    except pywintypes.error:
+        raise HTTPException(
+            503, "Windows upload protection could not start (W01)."
+        ) from None
+    try:
+        try:
+            configure_job(win32job, job)
+        except (
+            pywintypes.error,
+            AttributeError,
+            TypeError,
+            KeyError,
+            ValueError,
+            OverflowError,
+        ):
+            raise HTTPException(
+                503, "Windows upload limits could not be set (W02)."
+            ) from None
+        env["LAWAI_JOB"] = name
+        yield
+    finally:
+        job.Close()
+
+
+def configure_job(win32job, job):
+    info = win32job.QueryInformationJobObject(
+        job, win32job.JobObjectExtendedLimitInformation
+    )
+    basic = info["BasicLimitInformation"]
+    basic["LimitFlags"] = (
+        win32job.JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        | win32job.JOB_OBJECT_LIMIT_PROCESS_TIME
+        | win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    )
+    basic["PerProcessUserTimeLimit"] = 25 * 10_000_000  # 100 ns units
+    info["ProcessMemoryLimit"] = 768 * 1024**2
+    win32job.SetInformationJobObject(
+        job, win32job.JobObjectExtendedLimitInformation, info
+    )
+
+
 def extract(data, ext):
     # Never inherit credentials, use a shell or pass user-controlled paths.
-    with TemporaryDirectory() as tmp:
-        try:
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-I",
-                    str(Path(__file__).with_name("extract.py").resolve()),
-                    ext,
-                ],
-                input=data,
-                check=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                cwd=tmp,
-                env=worker_environment(tmp),
-                timeout=45,
-            )
-        except subprocess.TimeoutExpired:
-            raise HTTPException(422, "Processing time limit exceeded") from None
-    if result.returncode == 2:
-        raise HTTPException(503, "OCR unavailable or timed out")
-    if result.returncode:
+    try:
+        with TemporaryDirectory() as tmp:
+            env = worker_environment(tmp)
+            with worker_job(env):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-X",
+                        "utf8",
+                        str(Path(__file__).with_name("extract.py").resolve()),
+                        ext,
+                    ],
+                    input=data,
+                    check=False,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    cwd=tmp,
+                    env=env,
+                    timeout=45,
+                )
+    except subprocess.TimeoutExpired:
+        raise HTTPException(422, "Processing time limit exceeded") from None
+    except OSError:
+        raise HTTPException(
+            503,
+            "Cannot launch the document processor. Check temporary folder access (W03).",
+        ) from None
+    if result.returncode == 10:
         raise HTTPException(422, "Invalid, unsupported or overly complex document")
-    return json.loads(result.stdout)
+    if result.returncode == 11:
+        raise HTTPException(
+            503,
+            "Document protection failed. Restart LawAI using Start LawAI.cmd on Windows (W04).",
+        )
+    if result.returncode == 12:
+        raise HTTPException(503, "OCR unavailable or timed out")
+    if result.returncode == 13:
+        raise HTTPException(
+            503, "Document processor ran out of memory or lacks a dependency (W05)."
+        )
+    if result.returncode == 0:
+        try:
+            parts = json.loads(result.stdout)
+            if isinstance(parts, list) and parts:
+                return parts
+        except ValueError:
+            pass
+    raise HTTPException(
+        503,
+        f"Document processor stopped unexpectedly. Restart LawAI (W06, exit {result.returncode}).",
+    )
 
 
 def store(conn, matter, document_id, kind, name, ext, data):

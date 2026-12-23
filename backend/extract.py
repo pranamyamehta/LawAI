@@ -9,7 +9,7 @@ from email import policy
 from email.parser import BytesParser
 from html.parser import HTMLParser
 from io import BytesIO, StringIO
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import pypdfium2 as pdf
 from defusedxml.ElementTree import fromstring
@@ -219,27 +219,21 @@ def parse(data, ext):
 
 def worker_limits():
     if sys.platform == "win32":
+        import pywintypes
         import win32api
         import win32job
 
-        job = win32job.CreateJobObject(None, None)
-        info = win32job.QueryInformationJobObject(
-            job, win32job.JobObjectExtendedLimitInformation
-        )
-        basic = info["BasicLimitInformation"]
-        basic["LimitFlags"] = (
-            win32job.JOB_OBJECT_LIMIT_PROCESS_MEMORY
-            | win32job.JOB_OBJECT_LIMIT_PROCESS_TIME
-            | win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        )
-        basic["PerProcessUserTimeLimit"] = 25 * 10_000_000  # 100 ns units
-        info["ProcessMemoryLimit"] = 768 * 1024**2
-        win32job.SetInformationJobObject(
-            job, win32job.JobObjectExtendedLimitInformation, info
-        )
-        win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
-        # Keep the handle until process exit, including stdout flush.
-        job.Detach()
+        # The server holds the lifetime handle. Join before reading any input.
+        try:
+            job = win32job.OpenJobObject(
+                win32job.JOB_OBJECT_ASSIGN_PROCESS, False, os.environ["LAWAI_JOB"]
+            )
+            try:
+                win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
+            finally:
+                job.Close()
+        except pywintypes.error:
+            raise SystemExit(11) from None
         return
 
     import resource
@@ -250,7 +244,10 @@ def worker_limits():
 
 
 if __name__ == "__main__":
-    worker_limits()
+    try:
+        worker_limits()
+    except (ImportError, OSError, KeyError, AttributeError, ValueError):
+        sys.exit(11)
     try:
         parts = list(parse(sys.stdin.buffer.read(), sys.argv[1]))
         if (
@@ -261,4 +258,19 @@ if __name__ == "__main__":
             raise ValueError
         print(json.dumps(parts, allow_nan=False))
     except (FileNotFoundError, subprocess.SubprocessError):
-        sys.exit(2)
+        sys.exit(12)
+    except (MemoryError, ImportError):
+        sys.exit(13)
+    except (
+        ValueError,
+        KeyError,
+        BadZipFile,
+        SyntaxError,
+        OSError,
+        pdf.PdfiumError,
+        Image.DecompressionBombError,
+        csv.Error,
+    ):
+        # Document decoders raise a variety of format errors. Never expose
+        # exception text, which can contain document contents.
+        sys.exit(10)

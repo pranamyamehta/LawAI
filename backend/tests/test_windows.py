@@ -82,3 +82,97 @@ def test_setup_refreshes_only_changed_components(tmp_path, monkeypatch):
     (tmp_path / "backend/requirements.txt").write_text("changed")
     setup.setup()
     assert len(calls) == 1 and "pip" in calls[0]
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "message"),
+    [
+        (1, 503, "W06"),
+        (2, 503, "W06"),
+        (0, 503, "W06"),
+        (10, 422, "Invalid"),
+        (11, 503, "W04"),
+        (12, 503, "OCR"),
+        (13, 503, "W05"),
+        (3221225477, 503, "W06"),
+    ],
+)
+def test_worker_failure_is_distinct_from_invalid_input(
+    monkeypatch, code, status, message
+):
+    def run(cmd, **kwargs):
+        assert "-I" in cmd and "utf8" in cmd
+        assert kwargs["stderr"] == uploads.subprocess.DEVNULL
+        return SimpleNamespace(returncode=code, stdout=b"synthetic private content")
+
+    monkeypatch.setattr(uploads.subprocess, "run", run)
+    with pytest.raises(uploads.HTTPException) as err:
+        uploads.extract(b"sample", "pdf")
+    assert err.value.status_code == status
+    assert message in err.value.detail
+    assert "private" not in err.value.detail
+
+
+def test_windows_server_owns_job_through_worker_exit(monkeypatch):
+    import sys
+
+    import extract
+
+    events = []
+    info = {"BasicLimitInformation": {}}
+    owner = SimpleNamespace(Close=lambda: events.append("parent close"))
+    child = SimpleNamespace(Close=lambda: events.append("child close"))
+    api = SimpleNamespace(
+        CreateJobObject=lambda _, name: owner,
+        QueryInformationJobObject=lambda job, key: info,
+        JobObjectExtendedLimitInformation=9,
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY=1,
+        JOB_OBJECT_LIMIT_PROCESS_TIME=2,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE=4,
+        JOB_OBJECT_ASSIGN_PROCESS=1,
+        SetInformationJobObject=lambda *args: events.append("limits"),
+        OpenJobObject=lambda access, inherit, name: child,
+        AssignProcessToJobObject=lambda job, process: events.append("assign"),
+    )
+
+    class WindowsErrorForTest(Exception):
+        pass
+
+    monkeypatch.setitem(
+        sys.modules, "pywintypes", SimpleNamespace(error=WindowsErrorForTest)
+    )
+    monkeypatch.setitem(sys.modules, "win32job", api)
+    monkeypatch.setitem(
+        sys.modules, "win32api", SimpleNamespace(GetCurrentProcess=lambda: 7)
+    )
+    for module in (uploads, extract):
+        monkeypatch.setattr(module, "sys", SimpleNamespace(platform="win32"))
+    env = {}
+    with uploads.worker_job(env):
+        monkeypatch.setenv("LAWAI_JOB", env["LAWAI_JOB"])
+        extract.worker_limits()
+        assert events == ["limits", "assign", "child close"]
+        assert info["ProcessMemoryLimit"] == 768 * 1024**2
+        assert info["BasicLimitInformation"] == {
+            "LimitFlags": 7,
+            "PerProcessUserTimeLimit": 250_000_000,
+        }
+    assert events[-1] == "parent close"
+
+    def deny_limits(*args):
+        raise WindowsErrorForTest("private system error")
+
+    api.SetInformationJobObject = deny_limits
+    events.clear()
+    with pytest.raises(uploads.HTTPException) as err, uploads.worker_job({}):
+        pytest.fail("unprotected worker started")
+    assert "W02" in err.value.detail and "private" not in err.value.detail
+    assert events == ["parent close"]
+
+
+def test_isolated_worker_handles_synthetic_email_without_ocr():
+    parts = uploads.extract(
+        b"From: demo@example.test\r\nSubject: Loan\r\n\r\nLoan repayment overdue.",
+        "eml",
+    )
+    assert parts[0]["text"] == "Loan repayment overdue."
