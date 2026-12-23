@@ -2,14 +2,40 @@
 setlocal
 cd /d "%~dp0"
 set "PY=backend\.venv\Scripts\python.exe"
-if not exist "%PY%" (
-    echo Creating the Windows Python environment...
-    py -3.12 -m venv backend\.venv
-    if errorlevel 1 (
-        echo Install 64-bit Python 3.12 with the Python launcher, then reopen VS Code.
-        exit /b 1
+if exist "%PY%" goto ready
+echo Looking for 64-bit Python 3.12...
+set "CHECK=import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) and sys.maxsize > 2**32 else 1)"
+for %%P in ("%LocalAppData%\Programs\Python\Python312\python.exe" "%ProgramFiles%\Python312\python.exe" "%LocalAppData%\Python\pythoncore-3.12-64\python.exe") do (
+    if exist "%%~P" (
+        "%%~P" -I -c "%CHECK%" >nul 2>&1
+        if not errorlevel 1 (
+            set "BASE=%%~P"
+            goto create
+        )
     )
 )
+py -3.12 -I -c "%CHECK%" >nul 2>&1
+if not errorlevel 1 goto launcher
+python.exe -I -c "%CHECK%" >nul 2>&1
+if not errorlevel 1 (
+    set "BASE=python.exe"
+    goto create
+)
+echo No compatible Python found. In PowerShell run:
+echo   winget install -e --id Python.Python.3.12
+echo Then reopen VS Code and run .\start.cmd
+exit /b 1
+
+:launcher
+py -3.12 -m venv backend\.venv
+if errorlevel 1 exit /b 1
+goto ready
+
+:create
+"%BASE%" -m venv backend\.venv
+if errorlevel 1 exit /b 1
+
+:ready
 if /i "%~1"=="stop" goto run
 if not exist "backend\.venv\.windows-ready" goto install
 if /i "%~1"=="install" goto install

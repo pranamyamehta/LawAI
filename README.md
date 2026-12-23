@@ -17,14 +17,16 @@ which app to use, cancel that dialog and include **.cmd**.
 Check the prerequisites in **Terminal → New Terminal** with PowerShell selected.
 
 ```powershell
-py -3.12 --version
+python --version
 node --version
 npm.cmd --version
 ```
 
-Use 64-bit Python 3.12 with the Python launcher and Node.js 22.12 or newer
-with npm. If missing, install the relevant packages using Windows Package
-Manager, then fully quit and reopen VS Code to refresh PATH.
+Use 64-bit Python 3.12 and Node.js 22.12 or newer with npm. The `py`
+launcher is optional. If `python` or `py` is missing, try `.\start.cmd`
+first. It checks common Python 3.12 installation folders, the launcher
+and `python.exe` on PATH. If a prerequisite is missing, install the relevant
+package below, then fully quit and reopen VS Code to refresh PATH.
 
 ```powershell
 winget install -e --id Python.Python.3.12
