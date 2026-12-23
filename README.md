@@ -4,13 +4,31 @@ LawAI is a draft legal due diligence workspace. Use synthetic data only.
 Read [AGENTS.md](AGENTS.md) and the [product specification](docs/ldd_system_prompt.txt)
 before development.
 
+## Everyday startup
+
+After the [one-time setup](#run-in-vs-code), start Docker and press
+**Ctrl+Shift+B** in VS Code, or run this from the repository root in Bash.
+
+```bash
+./start
+```
+
+The launcher starts PostgreSQL, applies pending migrations, checks the
+database connection, waits for FastAPI and launches Vite with your browser.
+If the browser stays closed, open [LawAI](http://127.0.0.1:5173/).
+Use your existing login. Run `./start --no-open` to skip the browser.
+
+Press **Ctrl+C** once in the launcher terminal to stop both web servers.
+PostgreSQL stays running. To stop it too, run `docker compose stop db`.
+Your database, login and `.env` are preserved.
+
 ## Run in VS Code
 
 ### 1. Open the repository and check prerequisites
 
 Use **File → Open Folder** to open the LawAI root containing `docker-compose.yml`,
 `backend/`, `frontend/` and `.vscode/`. Run commands in a Bash terminal at that root.
-The tasks target Linux. On Windows use a Linux workspace in VS Code's WSL
+The tasks target Linux with Bash 4.3+ and curl. On Windows use a Linux workspace in VS Code's WSL
 extension with Docker Desktop integration enabled for that distribution.
 The upload worker uses Unix resource limits and the tasks use Linux virtualenv paths.
 
@@ -23,7 +41,7 @@ Install these tools first.
   Compose supplies PostgreSQL 16. No host database installation is needed.
 - Tesseract 5 with English data and DejaVu Sans for OCR and tests.
   On Debian or Ubuntu run
-  `sudo apt-get install tesseract-ocr tesseract-ocr-eng fonts-dejavu-core`.
+  `sudo apt-get install curl tesseract-ocr tesseract-ocr-eng fonts-dejavu-core`.
 - For debugging install Microsoft's **Python** (`ms-python.python`) and
   **Python Debugger** (`ms-python.debugpy`) extensions. Enable the built-in
   JavaScript Debugger and install Google Chrome for browser breakpoints.
@@ -93,7 +111,7 @@ and apply pending migrations. Wait for Uvicorn's startup message and Vite's
 Local URL before signing in.
 
 - **Run** — choose **Terminal → Run Task → LawAI: Run all**. Open
-  [the workspace](http://127.0.0.1:5173/). API and web tasks use separate terminals.
+  [the workspace](http://127.0.0.1:5173/). Both servers share one terminal.
 - **Debug** — open **Run and Debug**, select **LawAI: Debug all** and press
   **F5**. This launches Uvicorn in the backend virtualenv and Vite under
   Node. Vite's Local message starts Chrome debugging. Try a breakpoint
@@ -117,8 +135,7 @@ Vite forwards `/api` and `/health` to port 8000. Both health URLs should return
 PostgreSQL. If the page opens before FastAPI starts, refresh it or allow 30
 seconds for the health check. Free ports 8000 and 5173 before starting.
 
-Stop debugging with **Shift+F5** or terminate both running server tasks
-with **Tasks: Terminate Task**. Run **LawAI: Stop PostgreSQL** to stop the
+Stop debugging with **Shift+F5** or press **Ctrl+C** in the Run all terminal. Run **LawAI: Stop PostgreSQL** to stop the
 database while preserving the named volume.
 
 ### Equivalent terminal commands

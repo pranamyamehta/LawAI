@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Repeat startup after the one-time setup in README.md.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+
+open=(--open)
+case "${1:-}" in
+  --no-open) open=() ;;
+  "") ;;
+  *) echo "Usage: ./start [--no-open]" >&2; exit 2 ;;
+esac
+
+python=backend/.venv/bin/python
+vite=frontend/node_modules/vite/bin/vite.js
+if [[ ! -f .env || ! -x $python || ! -f $vite ]]; then
+  echo "Complete the one-time .env and dependency setup in README.md first." >&2
+  exit 1
+fi
+for tool in docker node curl; do
+  command -v "$tool" >/dev/null || { echo "Install $tool to run LawAI." >&2; exit 1; }
+done
+for port in 8000 5173; do
+  if (: >"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    echo "Port $port is already in use. Check for an existing LawAI terminal." >&2
+    exit 1
+  fi
+done
+
+echo "Starting PostgreSQL and applying migrations…"
+docker compose up -d --wait db
+dotenv=("$python" -m dotenv -f .env run --)
+"${dotenv[@]}" "$python" backend/migrate.py
+"${dotenv[@]}" "$python" backend/db.py >/dev/null
+
+# Track only our own server processes. Keep the database available for other clients.
+servers=()
+cleanup() {
+  for pid in "${servers[@]}"; do
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  wait || true
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM HUP
+
+"${dotenv[@]}" env -u POSTGRES_USER -u POSTGRES_PASSWORD "$python" -m uvicorn \
+  main:app --app-dir backend --host 127.0.0.1 --port 8000 &
+servers+=("$!")
+deadline=$((SECONDS + 60))
+until curl -fs --max-time 2 --noproxy '*' http://127.0.0.1:8000/health >/dev/null; do
+  if ! kill -0 "${servers[0]}" 2>/dev/null || (( SECONDS >= deadline )); then
+    echo "FastAPI did not start. Check the error above." >&2
+    exit 1
+  fi
+  sleep 0.5
+done
+
+echo "LawAI · http://127.0.0.1:5173/ · Ctrl+C stops both servers"
+(cd frontend && exec node node_modules/vite/bin/vite.js --host 127.0.0.1 \
+  --port 5173 --strictPort --clearScreen false "${open[@]}") &
+servers+=("$!")
+wait -n "${servers[@]}"
