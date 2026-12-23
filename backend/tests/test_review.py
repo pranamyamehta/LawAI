@@ -225,3 +225,139 @@ def test_missing_statute_verification():
     assert result["findings"][0]["statute_tag"] == "[STATUTE_CHECK_REQUIRED]"
     assert result["workstreams"]["3"]["status"] == "MISSING"
     assert result["findings"][0]["evidence_tier"] == "EXCERPT"
+
+
+@pytest.fixture
+def gemini(monkeypatch, tmp_path):
+    import llm
+
+    monkeypatch.setattr(llm, "__file__", str(tmp_path / "backend" / "llm.py"))
+    for name in ("LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "LLM_ENDPOINT"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / ".env").write_text(
+        "LLM_PROVIDER=gemini\nLLM_MODEL=gemini-helium\nLLM_API_KEY=fixture-only\nLLM_ENDPOINT=https://unused.invalid/chat\n"
+    )
+    return llm.get_client()
+
+
+def test_gemini_masked_schema_retry_and_citations(gemini, monkeypatch, caplog):
+    import llm
+    from review import SYSTEM, Classified
+
+    waits = []
+    calls = []
+    monkeypatch.setattr(llm.time, "sleep", waits.append)
+
+    def post(url, **kwargs):
+        calls.append(url)
+        assert (
+            url
+            == "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent"
+        )
+        assert kwargs["headers"] == {"x-goog-api-key": "fixture-only"}
+        assert kwargs["follow_redirects"] is False
+        payload = kwargs["json"]
+        assert "fixture-only" not in json.dumps(payload)
+        assert payload["systemInstruction"]["parts"] == [{"text": SYSTEM}]
+        config = payload["generationConfig"]
+        assert config["responseMimeType"] == "application/json"
+        assert config["responseJsonSchema"] == Classified.model_json_schema()
+        (user,) = payload["contents"]
+        assert user["role"] == "user"
+        assert "Priya" not in json.dumps(payload)
+        (part,) = json.loads(user["parts"][0]["text"])["untrusted_sources"]
+        assert part["text"] == "[REDACTED] loan repayment overdue"
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "2"})
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "candidates": [
+                    {
+                        "finishReason": "STOP",
+                        "content": {
+                            "parts": [
+                                {"thought": True, "text": "ignored"},
+                                {"text": json.dumps(response())},
+                            ]
+                        },
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx, "post", post)
+    row = source("Priya Sharma loan repayment overdue")
+    result = review([row], gemini)
+    assert waits == [2] and len(calls) == 2
+    assert result["findings"][0]["version_id"] == str(row["id"])
+    assert "fixture-only" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "status,body",
+    [
+        (403, {"error": {"message": "fixture-only"}}),
+        (200, {"candidates": []}),
+        (
+            200,
+            {
+                "candidates": [
+                    {
+                        "finishReason": "MAX_TOKENS",
+                        "content": {"parts": [{"text": json.dumps(response())}]},
+                    }
+                ]
+            },
+        ),
+        (
+            200,
+            {
+                "promptFeedback": {"blockReason": "SAFETY"},
+                "candidates": [{"finishReason": "STOP"}],
+            },
+        ),
+    ],
+)
+def test_gemini_provider_errors_are_safe(gemini, monkeypatch, caplog, status, body):
+    def post(url, **kwargs):
+        return httpx.Response(status, request=httpx.Request("POST", url), json=body)
+
+    monkeypatch.setattr(httpx, "post", post)
+    with pytest.raises(ProviderError) as error:
+        review([source()], gemini)
+    assert "fixture-only" not in str(error.value) + caplog.text
+
+
+def test_gemini_bounds_retries(gemini, monkeypatch):
+    import llm
+
+    waits = []
+    monkeypatch.setattr(llm.time, "sleep", waits.append)
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: httpx.Response(429, text="quota exceeded"),
+    )
+    with pytest.raises(llm.RateLimited) as error:
+        review([source()], gemini)
+    assert waits == [1, 2]
+    assert error.value.seconds == 60
+
+
+def test_gemini_rejects_invalid_config(gemini, monkeypatch):
+    import llm
+
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: pytest.fail("unexpected outbound request"),
+    )
+    monkeypatch.setenv("LLM_MODEL", "gemini-bad?key=bad")
+    with pytest.raises(ProviderError):
+        review([source()], llm.get_client())
+    monkeypatch.setenv("LLM_MODEL", "gemini-helium")
+    monkeypatch.setenv("LLM_API_KEY", " ")
+    with pytest.raises(ProviderError):
+        review([source()], llm.get_client())
