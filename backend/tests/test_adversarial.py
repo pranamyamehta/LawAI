@@ -70,6 +70,7 @@ async def matter(isolated_db, hashed):
 def provider(monkeypatch):
     """Intercept only the outbound chat request after real masking and serialization."""
     endpoint = "https://synthetic.invalid/chat"
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("LLM_ENDPOINT", endpoint)
     monkeypatch.setenv("LLM_API_KEY", "synthetic")
     monkeypatch.setenv("LLM_MODEL", "fixture")
@@ -375,3 +376,41 @@ async def test_cross_matter_access(matter, provider):
     public, _ = await report(other)
     for marker in ("private.docx", "loan repayment overdue", "55001", "DD-01"):
         assert marker in private and marker not in public
+
+
+async def test_gemini_quota_does_not_save_partial_review(matter, monkeypatch, caplog):
+    api = await matter()
+    await upload(api, "loan.docx", document("Loan repayment overdue"))
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "gemini-helium")
+    monkeypatch.setenv("LLM_API_KEY", "quota-fixture-only")
+    calls = []
+
+    def limited(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(
+            429,
+            json={
+                "error": {
+                    "message": "quota-fixture-only",
+                    "details": [
+                        {
+                            "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                            "retryDelay": "15.5s",
+                        }
+                    ],
+                }
+            },
+        )
+
+    monkeypatch.setattr(httpx, "post", limited)
+    result = await api.post("reviews")
+    assert result.status_code == 429 and result.headers["Retry-After"] == "16"
+    assert len(calls) == 1
+    assert not (await api.get("findings")).json()["items"]
+    events = (await api.get("audit-logs")).json()["items"]
+    assert not any(e["action"].startswith("reviewed:") for e in events)
+    assert (
+        "quota-fixture-only"
+        not in result.text + caplog.text + json.dumps(events) + calls[0]
+    )

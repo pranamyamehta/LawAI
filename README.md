@@ -135,12 +135,37 @@ after any network interruption. Duplicate filenames do not implicitly replace da
 ## Draft reviews
 
 Install the updated requirements and run the migrations above, including 005.
-Configure the repository-root .env with LLM_ENDPOINT (full HTTPS chat completions
-URL), LLM_MODEL and LLM_API_KEY. Process environment values take precedence.
-Use an approved service supporting strict JSON Schema and appropriate data retention
-and no-training terms. Never commit keys. The ReviewClient interface in backend/llm.py
-can be implemented by another provider and injected through get_client. Tests inject
-a mock. There is no automatic mock fallback in the running application.
+Configure the backend in the repository-root `.env`. Process environment values
+take precedence. Keep keys out of Git, frontend variables, URLs and logs.
+Tests use mock clients or intercept outbound HTTP. The application never falls
+back to a mock or a second provider.
+
+### Gemini free tier
+
+Use synthetic records only. Google may use free-tier inputs and outputs to
+improve its products. Masking does not authorize sending client material.
+
+1. In [Google AI Studio](https://aistudio.google.com/apikey), use an API key
+   for a project on the free tier with billing disabled. Confirm the project's
+   quota and [pricing](https://ai.google.dev/gemini-api/docs/pricing) before use.
+   Google's [Generate Content quickstart](https://github.com/google-gemini/cookbook/blob/3ea735d06232f83e2da82f73d3ace15be60074dd/quickstarts/Get_started_Generate_Content.ipynb)
+   lists `gemini-helium` on both free and paid tiers. The project determines
+   billing. The app cannot enforce a free quota on a paid key.
+2. Put these settings in the ignored `.env` and fill in the key locally.
+
+```dotenv
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-helium
+LLM_API_KEY=
+```
+
+Gemini uses Google's fixed HTTPS endpoint and the `x-goog-api-key` header.
+It ignores `LLM_ENDPOINT`. To use the existing chat completions adapter, set
+`LLM_PROVIDER=openai`, `LLM_ENDPOINT` (full HTTPS chat completions URL),
+`LLM_MODEL` and the corresponding `LLM_API_KEY`. A blank provider preserves
+the existing chat completions configuration.
+
+### Run a review
 
 1. Authenticate and upload synthetic records to an assigned matter.
 2. POST `/api/matters/{matter_id}/reviews` with the bearer token and no request
@@ -163,7 +188,10 @@ page or other original reference, one-based segment number, masked quote and
 zero-based character offsets (exclusive end) into the original segment. Reviewers
 must assess whether the quote supports the classification. An invalid response
 returns 502 and saves nothing. Provider configuration or service failures return
-503. Over 500 segments or 120,000 extracted characters returns 413 without truncation.
+503. On HTTP 429 the server retries up to twice with backoff, honoring short
+`Retry-After` or Gemini `RetryInfo` delays. Longer delays or exhausted retries
+return 429 with a `Retry-After` header in seconds. No partial review is saved.
+Over 500 segments or 120,000 extracted characters returns 413 without truncation.
 
 All 12 workstreams appear in coverage. MISSING means no usable evidence was cited
 or a documented gap was identified. An absent workstream creates no DD row.
@@ -248,7 +276,7 @@ root to stop PostgreSQL and keep the named data volume.
 
 ### Synthetic adversarial tests
 
-The backend suite includes six API-to-DOCX scenarios. To run just those cases
+The backend suite includes six API-to-DOCX scenarios and a Gemini quota test. To run just those cases
 with Compose and the test shell configured as above, use
 
 ```bash

@@ -8,7 +8,7 @@ from psycopg import errors
 from psycopg.types.json import Jsonb
 
 from auth import SessionDB
-from llm import ProviderError, ReviewClient, get_client
+from llm import ProviderError, RateLimited, ReviewClient, get_client
 from matters import get_matter
 from models import Matter
 from review import review
@@ -99,6 +99,10 @@ def start_review(
     rows = snapshot(conn, matter.id)
     try:
         result = review(rows, client)
+    except RateLimited as exc:
+        raise HTTPException(
+            429, str(exc), headers={"Retry-After": str(exc.seconds)}
+        ) from None
     except ProviderError as exc:
         raise HTTPException(503, str(exc)) from None
     except (ValueError, RecursionError):
