@@ -91,6 +91,7 @@ class AuditLog(MatterRecord):
 
 
 class Approval(MatterRecord):
+    risk: str | None = None
     id: UUID
     user_id: UUID
     finding_code: str
