@@ -1,0 +1,66 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "LawAI: Install dependencies",
+      "type": "process",
+      "command": "bash",
+      "args": ["-ec", "python3.12 -m venv backend/.venv && backend/.venv/bin/python -m pip install -r backend/requirements.txt && npm ci --prefix frontend"],
+      "problemMatcher": []
+    },
+    {
+      "label": "LawAI: Start PostgreSQL",
+      "type": "process",
+      "command": "docker",
+      "args": ["compose", "up", "-d", "--wait", "db"],
+      "problemMatcher": []
+    },
+    {
+      "label": "LawAI: Migrate",
+      "dependsOn": "LawAI: Start PostgreSQL",
+      "type": "process",
+      "command": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["-m", "dotenv", "-f", ".env", "run", "--", "backend/.venv/bin/python", "backend/migrate.py"],
+      "problemMatcher": []
+    },
+    {
+      "label": "LawAI: Create demo login (once)",
+      "dependsOn": "LawAI: Migrate",
+      "type": "process",
+      "command": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["-m", "dotenv", "-f", ".env", "run", "--", "backend/.venv/bin/python", "backend/provision.py", "reviewer", "Synthetic Alpha", "associate"],
+      "presentation": { "focus": true, "reveal": "always" },
+      "problemMatcher": []
+    },
+    {
+      "label": "LawAI: API",
+      "dependsOn": "LawAI: Migrate",
+      "type": "process",
+      "command": "${workspaceFolder}/backend/.venv/bin/python",
+      "args": ["-m", "dotenv", "-f", ".env", "run", "--", "env", "-u", "POSTGRES_USER", "-u", "POSTGRES_PASSWORD", "backend/.venv/bin/python", "-m", "uvicorn", "main:app", "--app-dir", "backend", "--host", "127.0.0.1", "--port", "8000"],
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "LawAI: Web",
+      "type": "process",
+      "command": "npm",
+      "args": ["run", "dev", "--prefix", "frontend", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "LawAI: Run all",
+      "dependsOn": ["LawAI: API", "LawAI: Web"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "LawAI: Stop PostgreSQL",
+      "type": "process",
+      "command": "docker",
+      "args": ["compose", "stop", "db"],
+      "problemMatcher": []
+    }
+  ]
+}
